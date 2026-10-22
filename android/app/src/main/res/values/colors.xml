@@ -1,0 +1,7 @@
+<resources>
+    <color name="bg">#FFF4F4F6</color>
+    <color name="surface">#FFFFFFFF</color>
+    <color name="ink">#FF1C1B1F</color>
+    <color name="jago">#FFFFC800</color>
+    <color name="jago_dark">#FFF5A623</color>
+</resources>
