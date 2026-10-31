@@ -4,6 +4,9 @@ import android.content.Context
 import com.myduit.app.data.MyduitDatabase
 import com.myduit.app.data.MyduitRepository
 import com.myduit.app.data.SettingsStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Single DI container. Holds singletons for the whole app process.
@@ -19,6 +22,11 @@ class AppContainer(private val ctx: Context) {
         }
 
     val settings: SettingsStore by lazy { SettingsStore(ctx) }
+
+    // Mode layar: 0 = terang (default), 1 = hitam. Dibaca Theme + NavHost.
+    private val _dark = MutableStateFlow(false)
+    val dark: StateFlow<Boolean> = _dark.asStateFlow()
+    fun toggleDark() { _dark.value = !_dark.value }
 
     @Volatile private var _repo: MyduitRepository? = null
     val repository: MyduitRepository

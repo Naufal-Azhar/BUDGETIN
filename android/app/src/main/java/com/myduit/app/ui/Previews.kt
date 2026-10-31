@@ -18,7 +18,7 @@ import com.myduit.app.ui.screens.TransactionsPreviewContent
 @Preview(name = "Dashboard", showBackground = true, widthDp = 380, heightDp = 720)
 @Composable
 fun DashboardPreview() {
-    MyduitTheme {
+    MyduitThemePreview {
         Surface {
             DashboardPreviewContent(
                 totals = TrxTotals(income = 8_000_000, expense = 1_250_000, count = 3),
@@ -33,7 +33,7 @@ fun DashboardPreview() {
 @Preview(name = "Dashboard - hide nominal", showBackground = true, widthDp = 380, heightDp = 720)
 @Composable
 fun DashboardPreviewHidden() {
-    MyduitTheme {
+    MyduitThemePreview {
         Surface {
             DashboardPreviewContent(
                 totals = TrxTotals(income = 8_000_000, expense = 1_250_000, count = 3),
@@ -48,7 +48,7 @@ fun DashboardPreviewHidden() {
 @Preview(name = "Transactions", showBackground = true, widthDp = 380, heightDp = 720)
 @Composable
 fun TransactionsPreview() {
-    MyduitTheme {
+    MyduitThemePreview {
         Surface {
             TransactionsPreviewContent(categories = sampleCategories())
         }
@@ -58,7 +58,7 @@ fun TransactionsPreview() {
 @Preview(name = "Goals", showBackground = true, widthDp = 380, heightDp = 720)
 @Composable
 fun GoalsPreview() {
-    MyduitTheme {
+    MyduitThemePreview {
         Surface {
             GoalsPreviewContent(goals = sampleGoals(), hide = false)
         }
@@ -88,3 +88,4 @@ private fun sampleGoals() = listOf(
         deposited = 400_000
     )
 )
+

@@ -111,11 +111,19 @@ private fun TransactionsBody(
     onTrxClick: (Transaction) -> Unit
 ) {
     Column(Modifier.padding(inner).fillMaxSize()) {
-        OutlinedTextField(
+        TextField(
             value = query,
             onValueChange = onQueryChange,
             placeholder = { Text("Cari catatan…") },
             singleLine = true,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent
+            ),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             trailingIcon = {
                 if (query.isNotEmpty()) {

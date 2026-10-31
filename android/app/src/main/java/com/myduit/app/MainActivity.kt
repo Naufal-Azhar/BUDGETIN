@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as MyduitApp).container
         setContent {
-            MyduitTheme {
+            MyduitTheme(container) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     MyduitNavHost(container = container, onDatabaseReplaced = { recreate() })
                 }
