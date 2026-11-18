@@ -14,6 +14,11 @@ class ContainerVMFactory(private val container: AppContainer) : ViewModelProvide
             TransactionsViewModel::class.java -> TransactionsViewModel(container)
             GoalsViewModel::class.java -> GoalsViewModel(container)
             MoreViewModel::class.java -> MoreViewModel(container)
+            BudgetViewModel::class.java -> BudgetViewModel(container)
+            WalletsViewModel::class.java -> WalletsViewModel(container)
+            InsightsViewModel::class.java -> InsightsViewModel(container)
+            RecurringViewModel::class.java -> RecurringViewModel(container)
+            SubscriptionsViewModel::class.java -> SubscriptionsViewModel(container)
             else -> throw IllegalArgumentException("Unknown VM ${modelClass.name}")
         } as T
     }

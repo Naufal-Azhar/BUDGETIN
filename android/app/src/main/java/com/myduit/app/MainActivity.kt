@@ -5,8 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
+
 import androidx.compose.ui.Modifier
 import com.myduit.app.ui.MyduitTheme
 import com.myduit.app.ui.nav.MyduitNavHost
@@ -18,8 +19,11 @@ class MainActivity : ComponentActivity() {
         val container = (application as MyduitApp).container
         setContent {
             MyduitTheme(container) {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    MyduitNavHost(container = container, onDatabaseReplaced = { recreate() })
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    MyduitNavHost(container = container)
                 }
             }
         }

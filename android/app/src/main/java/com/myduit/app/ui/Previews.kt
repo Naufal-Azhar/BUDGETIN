@@ -1,66 +1,200 @@
 package com.myduit.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.TrendingDown
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.myduit.app.data.Category
+import com.myduit.app.data.CategoryTotal
 import com.myduit.app.data.GoalWithProgress
-import com.myduit.app.data.TrxTotals
-import com.myduit.app.ui.screens.DashboardPreviewContent
-import com.myduit.app.ui.screens.GoalsPreviewContent
-import com.myduit.app.ui.screens.TransactionsPreviewContent
+import com.myduit.app.data.Transaction
+import com.myduit.app.ui.components.CashFlowDonutChart
+import com.myduit.app.ui.components.CategoryProgressList
+import com.myduit.app.ui.components.GoalCard
+import com.myduit.app.ui.components.MetricCard
+import com.myduit.app.ui.components.MyduitCard
+import com.myduit.app.ui.PillShape
+import com.myduit.app.ui.components.SectionHeader
+import com.myduit.app.ui.components.TransactionCard
+import com.myduit.app.ui.fmtIDR
 
 /**
- * Previews untuk Android Studio Design view. Tidak dipakai runtime.
- * Buka file ini (atau screen files) di AS → tab Split/Design → preview muncul.
+ * Previews komponen premium untuk Android Studio Design view. Tidak dipakai runtime.
  */
-@Preview(name = "Dashboard", showBackground = true, widthDp = 380, heightDp = 720)
+@Preview(name = "Hero & metric cards", showBackground = true, widthDp = 380, heightDp = 420)
 @Composable
-fun DashboardPreview() {
+fun HeroAndMetricPreview() {
     MyduitThemePreview {
-        Surface {
-            DashboardPreviewContent(
-                totals = TrxTotals(income = 8_000_000, expense = 1_250_000, count = 3),
-                categories = sampleCategories(),
-                goals = sampleGoals(),
-                hide = false
-            )
+        Surface(Modifier.fillMaxSize(), color = Bg) {
+            Column(
+                Modifier.padding(Space.xl),
+                verticalArrangement = Arrangement.spacedBy(Space.md)
+            ) {
+                Surface(
+                    shape = CardShape,
+                    color = Accent,
+                    contentColor = OnAccent,
+                    shadowElevation = 16.dp
+                ) {
+                    Column(Modifier.padding(Space.xxl)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Total Saldo",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = OnAccent.copy(alpha = 0.7f),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(shape = PillShape, color = OnAccent.copy(alpha = 0.1f)) {
+                                Text(
+                                    "November 2026",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OnAccent,
+                                    modifier = Modifier.padding(horizontal = Space.md, vertical = 5.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(Space.sm))
+                        Text(
+                            fmtIDR(24_500_000),
+                            style = MaterialTheme.typography.displayMedium,
+                            color = OnAccent
+                        )
+                        Spacer(Modifier.height(Space.xl))
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.xxl)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(
+                                    Modifier
+                                        .size(7.dp)
+                                        .background(Color(0xFF0B6B4F), CircleShape)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "+Rp 8,5 jt",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OnAccent
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(
+                                    Modifier
+                                        .size(7.dp)
+                                        .background(Color(0xFF9B2C2C), CircleShape)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "-Rp 1,2 jt",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OnAccent
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                    MetricCard(
+                        "Pemasukan",
+                        "Rp 8,5 jt",
+                        Icons.Filled.TrendingUp,
+                        Income,
+                        Modifier.weight(1f)
+                    )
+                    MetricCard(
+                        "Pengeluaran",
+                        "Rp 1,2 jt",
+                        Icons.Filled.TrendingDown,
+                        Expense,
+                        Modifier.weight(1f)
+                    )
+                    MetricCard(
+                        "Sisa",
+                        "Rp 7,3 jt",
+                        Icons.Filled.AccountBalanceWallet,
+                        ChartBlue,
+                        Modifier.weight(1f)
+                    )
+                }
+            }
         }
     }
 }
 
-@Preview(name = "Dashboard - hide nominal", showBackground = true, widthDp = 380, heightDp = 720)
+@Preview(name = "Chart & category", showBackground = true, widthDp = 380, heightDp = 620)
 @Composable
-fun DashboardPreviewHidden() {
+fun ChartAndCategoryPreview() {
     MyduitThemePreview {
-        Surface {
-            DashboardPreviewContent(
-                totals = TrxTotals(income = 8_000_000, expense = 1_250_000, count = 3),
-                categories = sampleCategories(),
-                goals = sampleGoals(),
-                hide = true
-            )
+        Surface(Modifier.fillMaxSize(), color = Bg) {
+            Column(
+                Modifier.padding(Space.xl),
+                verticalArrangement = Arrangement.spacedBy(Space.lg)
+            ) {
+                MyduitCard {
+                    SectionHeader("Arus kas", subtitle = "November 2026")
+                    Spacer(Modifier.height(Space.lg))
+                    CashFlowDonutChart(
+                        income = 8_500_000,
+                        expense = 1_250_000,
+                        hide = false
+                    )
+                }
+                MyduitCard {
+                    SectionHeader("Pengeluaran per kategori", subtitle = "November 2026")
+                    Spacer(Modifier.height(Space.lg))
+                    CategoryProgressList(sampleBreakdown(), sampleCategories(), hide = false)
+                }
+            }
         }
     }
 }
 
-@Preview(name = "Transactions", showBackground = true, widthDp = 380, heightDp = 720)
+@Preview(name = "Goal card", showBackground = true, widthDp = 380, heightDp = 260)
 @Composable
-fun TransactionsPreview() {
+fun GoalCardPreview() {
     MyduitThemePreview {
-        Surface {
-            TransactionsPreviewContent(categories = sampleCategories())
+        Surface(Modifier.fillMaxSize(), color = Bg) {
+            Column(Modifier.padding(Space.xl)) {
+                GoalCard(sampleGoal(), hide = false, onClick = {})
+            }
         }
     }
 }
 
-@Preview(name = "Goals", showBackground = true, widthDp = 380, heightDp = 720)
+@Preview(name = "Transaction card", showBackground = true, widthDp = 380, heightDp = 180)
 @Composable
-fun GoalsPreview() {
+fun TransactionCardPreview() {
     MyduitThemePreview {
-        Surface {
-            GoalsPreviewContent(goals = sampleGoals(), hide = false)
+        Surface(Modifier.fillMaxSize(), color = Bg) {
+            Column(Modifier.padding(Space.xl)) {
+                TransactionCard(
+                    transaction = sampleTransaction(),
+                    categoryName = "Makan & Minum",
+                    hide = false,
+                    onClick = {}
+                )
+            }
         }
     }
 }
@@ -74,18 +208,31 @@ private fun sampleCategories() = listOf(
     Category(id = 10, name = "Belanja", type = "expense")
 )
 
-private fun sampleGoals() = listOf(
-    GoalWithProgress(
-        id = 1, title = "HP baru", targetAmount = 15_000_000,
-        period = "yearly", deadline = "2026-12-31", status = "active",
-        photo = null, barcode = null, createdAt = "",
-        deposited = 5_000_000
-    ),
-    GoalWithProgress(
-        id = 2, title = "Sepatu lari", targetAmount = 1_200_000,
-        period = "monthly", deadline = "2026-10-31", status = "active",
-        photo = null, barcode = null, createdAt = "",
-        deposited = 400_000
-    )
+private fun sampleBreakdown() = listOf(
+    CategoryTotal(categoryId = 7, type = "expense", total = 1_250_000),
+    CategoryTotal(categoryId = 8, type = "expense", total = 640_000),
+    CategoryTotal(categoryId = 9, type = "expense", total = 480_000),
+    CategoryTotal(categoryId = 10, type = "expense", total = 320_000)
 )
 
+private fun sampleGoal() = GoalWithProgress(
+    id = 1,
+    title = "Laptop baru",
+    targetAmount = 15_000_000,
+    period = "yearly",
+    deadline = "2026-12-31",
+    status = "active",
+    photo = null,
+    barcode = null,
+    createdAt = "",
+    deposited = 6_500_000
+)
+
+private fun sampleTransaction() = Transaction(
+    id = 2,
+    type = "expense",
+    amount = 35_000,
+    categoryId = 7,
+    note = "Makan siang",
+    date = "2026-11-17"
+)

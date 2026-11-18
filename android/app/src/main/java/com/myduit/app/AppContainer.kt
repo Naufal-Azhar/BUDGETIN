@@ -4,17 +4,39 @@ import android.content.Context
 import com.myduit.app.data.MyduitDatabase
 import com.myduit.app.data.MyduitRepository
 import com.myduit.app.data.SettingsStore
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.YearMonth
 
 /**
- * Single DI container. Holds singletons for the whole app process.
- *
- * shortcut: bukan full DI framework. Reset dipakai setelah backup/import
- * mengganti file money.db di disk; panggil dari Activity setelah operasi.
+ * Single DI container. Holds process-wide singletons and the persisted theme state.
  */
 class AppContainer(private val ctx: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _period = MutableStateFlow(YearMonth.now())
+    val period: StateFlow<YearMonth> = _period.asStateFlow()
+
+    fun setPeriod(value: YearMonth) {
+        if (value <= YearMonth.now()) _period.value = value
+    }
+
+    fun previousMonth() {
+        _period.value = _period.value.minusMonths(1)
+    }
+
+    fun nextMonth() {
+        val next = _period.value.plusMonths(1)
+        if (next <= YearMonth.now()) _period.value = next
+    }
+
     @Volatile private var _db: MyduitDatabase? = null
     val database: MyduitDatabase
         get() = _db ?: synchronized(this) {
@@ -23,23 +45,20 @@ class AppContainer(private val ctx: Context) {
 
     val settings: SettingsStore by lazy { SettingsStore(ctx) }
 
-    // Mode layar: 0 = terang (default), 1 = hitam. Dibaca Theme + NavHost.
-    private val _dark = MutableStateFlow(false)
-    val dark: StateFlow<Boolean> = _dark.asStateFlow()
-    fun toggleDark() { _dark.value = !_dark.value }
+    val dark: StateFlow<Boolean> = settings.darkTheme
+        .stateIn(scope, SharingStarted.Eagerly, true)
+
+    fun toggleDark() {
+        scope.launch { settings.setDarkTheme(!dark.value) }
+    }
+
+    fun setDark(value: Boolean) {
+        scope.launch { settings.setDarkTheme(value) }
+    }
 
     @Volatile private var _repo: MyduitRepository? = null
     val repository: MyduitRepository
         get() = _repo ?: synchronized(this) {
             _repo ?: MyduitRepository(database, ctx).also { _repo = it }
         }
-
-    /** Drop cached DB + repository. Next access rebuilds from on-disk money.db. */
-    fun reset() {
-        synchronized(this) {
-            MyduitDatabase.reset(ctx)
-            _db = null
-            _repo = null
-        }
-    }
 }

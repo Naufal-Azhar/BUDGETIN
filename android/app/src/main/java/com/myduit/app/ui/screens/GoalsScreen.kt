@@ -1,382 +1,324 @@
 package com.myduit.app.ui.screens
 
-import android.net.Uri
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.myduit.app.AppContainer
 import com.myduit.app.data.Goal
 import com.myduit.app.data.GoalDeposit
 import com.myduit.app.data.GoalWithProgress
-import com.myduit.app.data.PhotoStore
-import com.myduit.app.ui.*
+import com.myduit.app.ui.Accent
+import com.myduit.app.ui.Bg
+import com.myduit.app.ui.ChartBlue
+import com.myduit.app.ui.Ink
+import com.myduit.app.ui.Muted
+import com.myduit.app.ui.OnAccent
+import com.myduit.app.ui.Space
+import com.myduit.app.ui.SurfaceSoft
+import com.myduit.app.ui.components.EmptyState
+import com.myduit.app.ui.components.GoalCard
+import com.myduit.app.ui.components.GoalDetailSheet
+import com.myduit.app.ui.components.GoalFormSheet
+import com.myduit.app.ui.components.IconBadge
+import com.myduit.app.ui.components.MyduitCard
+import com.myduit.app.ui.components.PillChip
+import com.myduit.app.ui.components.ProgressBar
+import com.myduit.app.ui.fmtIDR
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoalsScreen(container: AppContainer) {
     val vm: GoalsViewModel = viewModel(factory = vmFactory(container))
     val goals by vm.goals.collectAsStateWithLifecycle()
     val hide by vm.hideNominal.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var err by remember { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
 
+    var filter by remember { mutableStateOf("all") }
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<GoalWithProgress?>(null) }
-    var detailGoal by remember { mutableStateOf<GoalWithProgress?>(null) }
+    var detail by remember { mutableStateOf<GoalWithProgress?>(null) }
+
+    val depositsFlow: Flow<List<GoalDeposit>> = remember(detail?.id) {
+        detail?.let { vm.deposits(it.id) } ?: flowOf(emptyList())
+    }
+    val deposits by depositsFlow.collectAsStateWithLifecycle(emptyList())
+
+    val filtered = when (filter) {
+        "active" -> goals.filter { it.status == "active" }
+        "done" -> goals.filter { it.status == "done" }
+        else -> goals
+    }
+
+    val totalSaved = goals.sumOf { it.deposited }
+    val totalTarget = goals.sumOf { it.targetAmount }
+    val overallFraction = if (totalTarget > 0) {
+        (totalSaved.toFloat() / totalTarget).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val activeCount = goals.count { it.status == "active" }
 
     Scaffold(
-        floatingActionButton = {
-            FloatingActionButton(onClick = {
-                editing = null
-                showForm = true
-            }, containerColor = Jago) {
-                Icon(Icons.Filled.Add, contentDescription = "Tambah")
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Bg,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = SurfaceSoft,
+                    contentColor = Ink,
+                    shape = RoundedCornerShape(16.dp)
+                )
             }
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    editing = null
+                    showForm = true
+                },
+                containerColor = Accent,
+                contentColor = OnAccent,
+                shape = RoundedCornerShape(20.dp),
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                text = { Text("Target") }
+            )
         }
     ) { inner ->
-        GoalsBody(inner = inner, goals = goals, hide = hide, onGoalClick = { detailGoal = it })
+        LazyColumn(
+            Modifier
+                .fillMaxSize()
+                .padding(inner),
+            contentPadding = PaddingValues(
+                start = Space.xl,
+                end = Space.xl,
+                top = Space.lg,
+                bottom = 120.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(Space.md)
+        ) {
+            item("header") {
+                Column {
+                    Text(
+                        "Target",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Ink
+                    )
+                    Text(
+                        "Wujudkan rencanamu, satu setoran setiap kali",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted
+                    )
+                }
+            }
+
+            item("summary") {
+                MyduitCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Total tabungan",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Muted
+                            )
+                            Spacer(Modifier.height(Space.xs))
+                            Text(
+                                fmtIDR(totalSaved, hide),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Ink
+                            )
+                            Text(
+                                "dari ${fmtIDR(totalTarget, hide)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Muted
+                            )
+                        }
+                        IconBadge(Icons.Filled.Savings, ChartBlue, size = 50.dp)
+                    }
+                    Spacer(Modifier.height(Space.lg))
+                    ProgressBar(overallFraction, Accent, height = 10.dp)
+                    Spacer(Modifier.height(Space.sm))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "$activeCount target aktif",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted
+                        )
+                        Text(
+                            "${(overallFraction * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+            }
+
+            item("filters") {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    PillChip("Semua", filter == "all", { filter = "all" })
+                    PillChip("Aktif", filter == "active", { filter = "active" })
+                    PillChip("Selesai", filter == "done", { filter = "done" })
+                }
+            }
+
+            if (filtered.isEmpty()) {
+                item("empty") {
+                    MyduitCard {
+                        EmptyState(
+                            icon = Icons.Filled.Flag,
+                            title = if (goals.isEmpty()) "Belum ada target" else "Tidak ada target di filter ini",
+                            subtitle = if (goals.isEmpty()) {
+                                "Buat target pertamamu dan mulai menabung sedikit demi sedikit."
+                            } else {
+                                "Coba tampilkan semua target."
+                            },
+                            actionLabel = if (goals.isEmpty()) "Buat target" else "Tampilkan semua",
+                            onAction = {
+                                if (goals.isEmpty()) {
+                                    editing = null
+                                    showForm = true
+                                } else {
+                                    filter = "all"
+                                }
+                            }
+                        )
+                    }
+                }
+            } else {
+                items(filtered, key = { it.id }) { goal ->
+                    GoalCard(
+                        goal = goal,
+                        hide = hide,
+                        onClick = { detail = goal },
+                        modifier = Modifier.animateItem()
+                    )
+                }
+            }
+        }
     }
 
     if (showForm) {
-        GoalFormDialog(
-            container = container,
+        GoalFormSheet(
             editing = editing,
-            onDismiss = { showForm = false },
-            onSaved = { showForm = false }
+            onDismiss = {
+                showForm = false
+                editing = null
+            },
+            onSubmit = { draft ->
+                vm.save(
+                    id = draft.id,
+                    title = draft.title,
+                    targetAmount = draft.targetAmount,
+                    period = draft.period,
+                    deadline = draft.deadline,
+                    photoPath = draft.photoPath,
+                    newPhoto = draft.newPhoto,
+                    status = draft.status,
+                    barcode = draft.barcode,
+                    createdAt = draft.createdAt
+                )
+            },
+            onSaved = {
+                scope.launch {
+                    snackbar.showSnackbar(
+                        if (editing == null) "Target dibuat" else "Target diperbarui"
+                    )
+                }
+            }
         )
     }
 
-    detailGoal?.let { g ->
+    detail?.let { goal ->
         GoalDetailSheet(
-            goal = g,
-            vm = vm,
+            goal = goal,
+            deposits = deposits,
             hide = hide,
-            onDismiss = { detailGoal = null },
+            onDismiss = { detail = null },
             onEdit = {
-                detailGoal = null
-                editing = g
+                detail = null
+                editing = goal
                 showForm = true
             },
             onMarkDone = {
                 scope.launch {
-                    runCatching { vm.markDone(g.id) }
-                        .onFailure { err = it.message }
-                    detailGoal = null
+                    runCatching { vm.markDone(goal.id) }
+                        .onSuccess {
+                            detail = null
+                            snackbar.showSnackbar("Target ditandai selesai")
+                        }
+                        .onFailure { snackbar.showSnackbar(it.message ?: "Gagal menandai target") }
                 }
             },
             onDelete = {
                 scope.launch {
-                    runCatching { vm.delete(Goal(g.id, g.title, g.targetAmount, g.period, g.deadline, g.status, g.photo, g.barcode, g.createdAt)) }
-                        .onFailure { err = it.message }
-                    detailGoal = null
+                    runCatching { vm.delete(goal.toGoal()) }
+                        .onSuccess {
+                            detail = null
+                            snackbar.showSnackbar("Target dihapus")
+                        }
+                        .onFailure { snackbar.showSnackbar(it.message ?: "Gagal menghapus target") }
                 }
             },
-            err = err
+            onAddDeposit = { amount, date, note ->
+                vm.addDeposit(goal.id, amount, date, note)
+            },
+            onDeleteDeposit = { deposit -> vm.deleteDeposit(deposit) },
+            onMessage = { message ->
+                scope.launch { snackbar.showSnackbar(message) }
+            }
         )
     }
 }
 
-@Composable
-private fun GoalsBody(
-    inner: PaddingValues,
-    goals: List<GoalWithProgress>,
-    hide: Boolean,
-    onGoalClick: (GoalWithProgress) -> Unit
-) {
-    if (goals.isEmpty()) {
-        Box(Modifier.padding(inner).fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Belum ada target", color = InkSoft)
-        }
-    } else {
-        LazyColumn(
-            modifier = Modifier.padding(inner),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(goals, key = { it.id }) { g ->
-                GoalCard(g, hide, onClick = { onGoalClick(g) }, modifier = Modifier.animateItem())
-            }
-        }
-    }
-}
-
-/** Stub for AS Preview. */
-@Composable
-fun GoalsPreviewContent(goals: List<GoalWithProgress>, hide: Boolean) {
-    Scaffold { inner ->
-        GoalsBody(inner = inner, goals = goals, hide = hide, onGoalClick = {})
-    }
-}
-
-@Composable
-private fun GoalCard(g: GoalWithProgress, hide: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val pct = (g.deposited.toFloat() / g.targetAmount.coerceAtLeast(1)).coerceIn(0f, 1f)
-    val ctx = LocalContext.current
-    Surface(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(Dim.card),
-        color = Surface
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val photoUri = PhotoStore.fileForPath(ctx, g.photo)?.let { Uri.fromFile(it) }
-                if (photoUri != null) {
-                    AsyncImage(
-                        model = photoUri,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
-                    )
-                    Spacer(Modifier.width(8.dp))
-                } else {
-                    Text(emojiForGoal(g.title), style = MaterialTheme.typography.headlineMedium)
-                    Spacer(Modifier.width(8.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(g.title, fontWeight = FontWeight.Medium)
-                    Text(fmtDateFull(g.deadline), style = MaterialTheme.typography.bodySmall, color = InkSoft)
-                }
-                if (g.status == "done") {
-                    AssistChip(onClick = {}, label = { Text("Selesai") }, leadingIcon = { Icon(Icons.Filled.Check, null) })
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text("${fmtIDR(g.deposited, hide)} / ${fmtIDR(g.targetAmount, hide)}", style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(4.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(PillBg)
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(pct)
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Jago)
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GoalFormDialog(
-    container: AppContainer,
-    editing: GoalWithProgress?,
-    onDismiss: () -> Unit,
-    onSaved: () -> Unit
-) {
-    val vm: GoalsViewModel = viewModel(factory = vmFactory(container))
-    val scope = rememberCoroutineScope()
-    val ctx = LocalContext.current
-    var err by remember { mutableStateOf<String?>(null) }
-
-    var title by remember { mutableStateOf(editing?.title ?: "") }
-    var target by remember { mutableStateOf(editing?.targetAmount?.toString() ?: "") }
-    var period by remember { mutableStateOf(editing?.period ?: "monthly") }
-    var deadline by remember { mutableStateOf(editing?.deadline ?: defaultDeadline(period)) }
-    var photoPath by remember { mutableStateOf(editing?.photo) }
-    var photoUri by remember { mutableStateOf<Uri?>(null) }
-    val picker = rememberPhotoPicker { uri -> photoUri = uri }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            Button(onClick = {
-                scope.launch {
-                    runCatching {
-                        val amt = target.replace("[^0-9]".toRegex(), "").toLongOrNull() ?: 0L
-                        require(amt > 0) { "Target harus > 0" }
-                        require(title.isNotBlank()) { "Judul wajib" }
-                        val path = if (photoUri != null) vm.savePhoto(photoUri!!) else photoPath
-                        vm.save(
-                            id = editing?.id ?: 0L,
-                            title = title, targetAmount = amt, period = period,
-                            deadline = deadline, photoPath = path
-                        )
-                    }.onSuccess { onSaved() }
-                        .onFailure { err = it.message ?: "Gagal" }
-                }
-            }) { Text("Simpan") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
-        title = { Text(if (editing == null) "Target Baru" else "Edit Target") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Nama barang") }, singleLine = true)
-                OutlinedTextField(
-                    value = target,
-                    onValueChange = { s ->
-                        target = if (s.isBlank()) "" else formatWithThousands(s)
-                    },
-                    label = { Text("Harga target (Rp)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                Row {
-                    FilterChip(selected = period == "monthly", onClick = { period = "monthly"; deadline = defaultDeadline("monthly") }, label = { Text("Bulanan") })
-                    Spacer(Modifier.width(8.dp))
-                    FilterChip(selected = period == "yearly", onClick = { period = "yearly"; deadline = defaultDeadline("yearly") }, label = { Text("Tahunan") })
-                }
-                OutlinedTextField(
-                    value = deadline,
-                    onValueChange = { deadline = it },
-                    label = { Text("Tenggat (YYYY-MM-DD)") },
-                    singleLine = true
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { picker.launch(imageOnlyRequest()) }) {
-                        Icon(Icons.Filled.CameraAlt, null); Spacer(Modifier.width(4.dp)); Text("Foto")
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    val preview = photoUri ?: PhotoStore.fileForPath(ctx, photoPath)?.let { Uri.fromFile(it) }
-                    if (preview != null) {
-                        AsyncImage(model = preview, contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)))
-                    }
-                }
-                err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GoalDetailSheet(
-    goal: GoalWithProgress,
-    vm: GoalsViewModel,
-    hide: Boolean,
-    onDismiss: () -> Unit,
-    onEdit: () -> Unit,
-    onMarkDone: () -> Unit,
-    onDelete: () -> Unit,
-    err: String?
-) {
-    val deposits by vm.deposits(goal.id).collectAsStateWithLifecycle(initialValue = emptyList())
-    val scope = rememberCoroutineScope()
-    val ctx = LocalContext.current
-    var showDeposit by remember { mutableStateOf(false) }
-    var depAmt by remember { mutableStateOf("") }
-    var depNote by remember { mutableStateOf("") }
-    var depErr by remember { mutableStateOf<String?>(null) }
-
-    val pct = (goal.deposited.toFloat() / goal.targetAmount.coerceAtLeast(1)).coerceIn(0f, 1f)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            Row {
-                TextButton(onClick = onMarkDone) { Text("Sudah Dibeli") }
-                TextButton(onClick = onEdit) { Text("Edit") }
-            }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onDelete) { Icon(Icons.Filled.Delete, null) }
-                TextButton(onClick = onDismiss) { Text("Tutup") }
-            }
-        },
-        title = { Text(goal.title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val photoUri = PhotoStore.fileForPath(ctx, goal.photo)?.let { Uri.fromFile(it) }
-                if (photoUri != null) {
-                    AsyncImage(
-                        model = photoUri,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(12.dp))
-                    )
-                }
-                Text("Terkumpul: ${fmtIDR(goal.deposited, hide)} / ${fmtIDR(goal.targetAmount, hide)}", fontWeight = FontWeight.SemiBold)
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(PillBg)
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(pct)
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Jago)
-                    )
-                }
-                Text("Tenggat: ${fmtDateFull(goal.deadline)}", style = MaterialTheme.typography.bodySmall, color = InkSoft)
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { showDeposit = !showDeposit }) {
-                        Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text("Setor")
-                    }
-                }
-                if (showDeposit) {
-                    OutlinedTextField(
-                        value = depAmt,
-                        onValueChange = { s ->
-                            depAmt = if (s.isBlank()) "" else formatWithThousands(s)
-                        },
-                        label = { Text("Nominal setor (Rp)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                    )
-                    OutlinedTextField(value = depNote, onValueChange = { depNote = it }, label = { Text("Catatan") }, singleLine = true)
-                    Button(onClick = {
-                        scope.launch {
-                            runCatching {
-                                val amt = depAmt.replace("[^0-9]".toRegex(), "").toLongOrNull() ?: 0L
-                                require(amt > 0) { "Setoran harus > 0" }
-                                vm.addDeposit(goal.id, amt, todayIso(), depNote)
-                                depAmt = ""; depNote = ""; showDeposit = false
-                            }.onFailure { depErr = it.message }
-                        }
-                    }) { Text("Tambah Setor") }
-                    depErr?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-
-                Text("Riwayat setoran", fontWeight = FontWeight.SemiBold)
-                if (deposits.isEmpty()) {
-                    Text("Belum ada setoran", style = MaterialTheme.typography.bodySmall, color = InkSoft)
-                } else {
-                    deposits.forEach { d ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                Text(fmtIDR(d.amount, hide))
-                                Text("${fmtDateShort(d.date)} ${d.note}", style = MaterialTheme.typography.bodySmall, color = InkSoft)
-                            }
-                            IconButton(onClick = {
-                                scope.launch { vm.deleteDeposit(d) }
-                            }) { Icon(Icons.Filled.Delete, null) }
-                        }
-                    }
-                }
-                err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        }
-    )
-}
+private fun GoalWithProgress.toGoal(): Goal = Goal(
+    id = id,
+    title = title,
+    targetAmount = targetAmount,
+    period = period,
+    deadline = deadline,
+    status = status,
+    photo = photo,
+    barcode = barcode,
+    createdAt = createdAt
+)

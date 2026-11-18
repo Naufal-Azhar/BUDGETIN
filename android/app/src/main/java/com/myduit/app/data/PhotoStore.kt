@@ -2,6 +2,8 @@ package com.myduit.app.data
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -9,32 +11,48 @@ import java.io.File
  * Returns relative path like "/uploads/1234abcd.jpg" so legacy web paths match.
  */
 object PhotoStore {
-    private fun dir(ctx: Context): File =
-        File(ctx.filesDir, "uploads").apply { if (!exists()) mkdirs() }
+    private fun dir(ctx: Context): File = File(ctx.filesDir, "uploads")
 
-    suspend fun copyFromUri(ctx: Context, source: Uri): String {
+    private fun ensureDir(ctx: Context): File =
+        dir(ctx).apply { if (!exists()) mkdirs() }
+
+    suspend fun copyFromUri(ctx: Context, source: Uri): String = withContext(Dispatchers.IO) {
         val ext = when (ctx.contentResolver.getType(source)?.lowercase()) {
             "image/png" -> "png"
             "image/webp" -> "webp"
             else -> "jpg"
         }
         val name = "${System.currentTimeMillis()}-${randomHex(6)}.$ext"
-        val out = File(dir(ctx), name)
-        ctx.contentResolver.openInputStream(source).use { input ->
-            requireNotNull(input) { "Tidak bisa membuka foto" }
-            out.outputStream().use { input.copyTo(it) }
+        val out = File(ensureDir(ctx), name)
+        try {
+            ctx.contentResolver.openInputStream(source).use { input ->
+                requireNotNull(input) { "Tidak bisa membuka foto" }
+                out.outputStream().use { input.copyTo(it) }
+            }
+            "/uploads/$name"
+        } catch (e: Throwable) {
+            out.delete()
+            throw e
         }
-        return "/uploads/$name"
+    }
+
+    internal fun isValidPath(path: String): Boolean {
+        if (!path.startsWith("/uploads/")) return false
+        val name = path.removePrefix("/uploads/")
+        return name.isNotBlank() && name != "." && name != ".." &&
+            '/' !in name && '\\' !in name && '\u0000' !in name
     }
 
     fun fileForPath(ctx: Context, path: String?): File? {
-        if (path.isNullOrBlank()) return null
-        if (!path.startsWith("/uploads/")) return null
-        return File(dir(ctx), path.removePrefix("/uploads/"))
+        if (path == null || !isValidPath(path)) return null
+        val root = dir(ctx).canonicalFile
+        return File(root, path.removePrefix("/uploads/")).canonicalFile
+            .takeIf { it.parentFile == root }
     }
 
-    fun deleteByPath(ctx: Context, path: String?) {
+    suspend fun deleteByPath(ctx: Context, path: String?) = withContext(Dispatchers.IO) {
         fileForPath(ctx, path)?.takeIf { it.exists() }?.delete()
+        Unit
     }
 
     private fun randomHex(n: Int): String {

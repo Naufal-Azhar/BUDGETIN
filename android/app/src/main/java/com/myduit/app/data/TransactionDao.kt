@@ -29,17 +29,21 @@ interface TransactionDao {
         month: String?, year: String?, type: String?, categoryId: Long?, q: String?
     ): Flow<List<Transaction>>
 
-    @Query("SELECT * FROM transactions WHERE id=:id")
-    suspend fun get(id: Long): Transaction?
 
     @Insert
     suspend fun insert(t: Transaction): Long
 
     @Update
-    suspend fun update(t: Transaction)
+    suspend fun update(t: Transaction): Int
 
     @Delete
     suspend fun delete(t: Transaction)
+
+    @Query("SELECT * FROM transactions WHERE id=:id LIMIT 1")
+    suspend fun get(id: Long): Transaction?
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE photo=:path")
+    suspend fun photoUsage(path: String): Int
 
     @Query(
         """SELECT
@@ -60,7 +64,40 @@ interface TransactionDao {
            GROUP BY category_id, type"""
     )
     fun categoryBreakdown(year: String, month: String?): Flow<List<CategoryTotal>>
+
+    @Query(
+        """SELECT substr(date,1,7) AS month,
+            COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0) AS income,
+            COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) AS expense
+           FROM transactions
+           GROUP BY month
+           ORDER BY month ASC"""
+    )
+    fun observeMonthlyTotals(): Flow<List<MonthlyTotal>>
+
+    @Query(
+        """SELECT date, COALESCE(SUM(amount),0) AS expense
+           FROM transactions
+           WHERE type='expense' AND substr(date,1,7)=:month
+           GROUP BY date
+           ORDER BY date ASC"""
+    )
+    fun observeDailyExpense(month: String): Flow<List<DailyTotal>>
+
+    @Query("SELECT * FROM transactions ORDER BY date DESC, id DESC")
+    suspend fun getAll(): List<Transaction>
 }
+
+data class DailyTotal(
+    val date: String,
+    val expense: Long
+)
+
+data class MonthlyTotal(
+    val month: String,
+    val income: Long,
+    val expense: Long
+)
 
 data class CategoryTotal(
     @ColumnInfo(name = "category_id") val categoryId: Long,

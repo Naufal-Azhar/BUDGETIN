@@ -4,27 +4,30 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -32,61 +35,87 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.myduit.app.AppContainer
+import com.myduit.app.ui.Bg
+import com.myduit.app.ui.CardSurface
+import com.myduit.app.ui.Ink
+import com.myduit.app.ui.Line
+import com.myduit.app.ui.Muted
+import com.myduit.app.ui.Space
+import com.myduit.app.ui.screens.BudgetScreen
 import com.myduit.app.ui.screens.DashboardScreen
 import com.myduit.app.ui.screens.GoalsScreen
+import com.myduit.app.ui.screens.InsightsScreen
 import com.myduit.app.ui.screens.MoreScreen
+import com.myduit.app.ui.screens.RecurringScreen
+import com.myduit.app.ui.screens.SubscriptionsScreen
 import com.myduit.app.ui.screens.TransactionsScreen
+import com.myduit.app.ui.screens.WalletsScreen
 
 sealed class Dest(val route: String) {
     data object Dashboard : Dest("dashboard")
     data object Transactions : Dest("transactions")
     data object Goals : Dest("goals")
     data object More : Dest("more")
+    data object Budgets : Dest("budgets")
+    data object Wallets : Dest("wallets")
+    data object Insights : Dest("insights")
+    data object Recurring : Dest("recurring")
+    data object Subscriptions : Dest("subscriptions")
 }
 
-private data class TabItem(val dest: Dest, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+private data class TabItem(val dest: Dest, val label: String, val icon: ImageVector)
 
 @Composable
-fun MyduitNavHost(container: AppContainer, onDatabaseReplaced: () -> Unit) {
+fun MyduitNavHost(container: AppContainer) {
     val nav = rememberNavController()
     val tabs = listOf(
-        TabItem(Dest.Dashboard, "Beranda", Icons.Filled.BarChart),
+        TabItem(Dest.Dashboard, "Beranda", Icons.Filled.Home),
         TabItem(Dest.Transactions, "Transaksi", Icons.Filled.ReceiptLong),
         TabItem(Dest.Goals, "Target", Icons.Filled.Savings),
-        TabItem(Dest.More, "Lainnya", Icons.Filled.MoreHoriz),
+        TabItem(Dest.More, "Lainnya", Icons.Filled.MoreHoriz)
     )
 
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination
     val onTab = current?.route in tabs.map { it.dest.route }
-    val dark by container.dark.collectAsStateWithLifecycle()
+
+    val openTab: (Dest) -> Unit = { dest ->
+        nav.navigate(dest.route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
     Scaffold(
+        containerColor = Bg,
         bottomBar = {
             if (onTab) {
-                // Tombol mode terang/hitam di atas navbar, pojok kiri.
-                Column(horizontalAlignment = Alignment.Start) {
-                    FilledIconButton(
-                        onClick = { container.toggleDark() },
-                        modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Bg)
+                        .padding(horizontal = Space.lg, vertical = Space.sm)
+                ) {
+                    NavigationBar(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(24.dp))
+                            .border(1.dp, Line, RoundedCornerShape(24.dp)),
+                        containerColor = CardSurface,
+                        tonalElevation = 0.dp
                     ) {
-                        Icon(
-                            if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                            contentDescription = if (dark) "Mode terang" else "Mode hitam"
-                        )
-                    }
-                    NavigationBar {
                         tabs.forEach { tab ->
                             val selected = current?.hierarchy?.any { it.route == tab.dest.route } == true
                             NavigationBarItem(
                                 selected = selected,
-                                onClick = {
-                                    nav.navigate(tab.dest.route) {
-                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.secondary,
+                                    selectedTextColor = Ink,
+                                    indicatorColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
+                                    unselectedIconColor = Muted,
+                                    unselectedTextColor = Muted
+                                ),
+                                onClick = { openTab(tab.dest) },
                                 icon = { Icon(tab.icon, contentDescription = tab.label) },
                                 label = { Text(tab.label) }
                             )
@@ -100,17 +129,48 @@ fun MyduitNavHost(container: AppContainer, onDatabaseReplaced: () -> Unit) {
             nav,
             startDestination = Dest.Dashboard.route,
             modifier = Modifier.padding(inner),
-            // Transisi antar tab: fade + geser tipis. Murah, tanpa shared element.
             enterTransition = { fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 16 } },
             exitTransition = { fadeOut(tween(140)) },
             popEnterTransition = { fadeIn(tween(180)) },
-            popExitTransition = { fadeOut(tween(140)) },
+            popExitTransition = { fadeOut(tween(140)) }
         ) {
-            composable(Dest.Dashboard.route) { DashboardScreen(container) }
+            composable(Dest.Dashboard.route) {
+                DashboardScreen(
+                    container = container,
+                    onOpenTransactions = { openTab(Dest.Transactions) },
+                    onOpenGoals = { openTab(Dest.Goals) },
+                    onOpenWallets = { nav.navigate(Dest.Wallets.route) },
+                    onOpenBudgets = { nav.navigate(Dest.Budgets.route) },
+                    onOpenInsights = { nav.navigate(Dest.Insights.route) },
+                    onOpenMore = { openTab(Dest.More) }
+                )
+            }
             composable(Dest.Transactions.route) { TransactionsScreen(container) }
             composable(Dest.Goals.route) { GoalsScreen(container) }
             composable(Dest.More.route) {
-                MoreScreen(container, onDatabaseReplaced = onDatabaseReplaced)
+                MoreScreen(
+                    container = container,
+                    onOpenWallets = { nav.navigate(Dest.Wallets.route) },
+                    onOpenBudgets = { nav.navigate(Dest.Budgets.route) },
+                    onOpenInsights = { nav.navigate(Dest.Insights.route) },
+                    onOpenRecurring = { nav.navigate(Dest.Recurring.route) },
+                    onOpenSubscriptions = { nav.navigate(Dest.Subscriptions.route) }
+                )
+            }
+            composable(Dest.Budgets.route) {
+                BudgetScreen(container, onBack = { nav.popBackStack() })
+            }
+            composable(Dest.Wallets.route) {
+                WalletsScreen(container, onBack = { nav.popBackStack() })
+            }
+            composable(Dest.Insights.route) {
+                InsightsScreen(container, onBack = { nav.popBackStack() })
+            }
+            composable(Dest.Recurring.route) {
+                RecurringScreen(container, onBack = { nav.popBackStack() })
+            }
+            composable(Dest.Subscriptions.route) {
+                SubscriptionsScreen(container, onBack = { nav.popBackStack() })
             }
         }
     }

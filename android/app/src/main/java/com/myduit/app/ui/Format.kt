@@ -2,8 +2,12 @@ package com.myduit.app.ui
 
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.round
 
 private val idLocale = Locale("id", "ID")
 private val rupiah = NumberFormat.getInstance(idLocale)
@@ -11,6 +15,26 @@ private val dateFull = DateTimeFormatter.ofPattern("d MMM yyyy", idLocale)
 private val dateShort = DateTimeFormatter.ofPattern("d MMM", idLocale)
 
 fun fmtIDR(v: Long): String = "Rp ${rupiah.format(v)}"
+
+/** Compact amounts for charts and mini cards. */
+fun fmtCompactIDR(v: Long, hide: Boolean = false): String {
+    if (hide) return "Rp ••••"
+    val sign = if (v < 0) "-" else ""
+    val absolute = abs(v)
+    val body = when {
+        absolute >= 1_000_000_000 -> "${oneDecimal(absolute / 1_000_000_000.0)} M"
+        absolute >= 1_000_000 -> "${oneDecimal(absolute / 1_000_000.0)} jt"
+        absolute >= 1_000 -> "${oneDecimal(absolute / 1_000.0)} rb"
+        else -> absolute.toString()
+    }
+    return "${sign}Rp $body"
+}
+
+private fun oneDecimal(x: Double): String {
+    val rounded = round(x * 10.0) / 10.0
+    return if (rounded % 1.0 == 0.0) rounded.toInt().toString()
+    else String.format(idLocale, "%.1f", rounded)
+}
 
 /** Sisipkan '.' tiap 3 digit dari kanan. "50000" → "50.000". */
 fun formatWithThousands(input: String): String {
@@ -29,7 +53,37 @@ fun fmtDateFull(iso: String): String =
 fun fmtDateShort(iso: String): String =
     runCatching { LocalDate.parse(iso).format(dateShort) }.getOrDefault(iso)
 
-fun todayIso(): String = LocalDate.now().toString()
+fun fmtBytes(bytes: Long?): String {
+    if (bytes == null || bytes <= 0) return "Tidak diketahui"
+    return when {
+        bytes >= 1L shl 30 -> String.format(idLocale, "%.1f GB", bytes / (1L shl 30).toDouble())
+        bytes >= 1L shl 20 -> String.format(idLocale, "%.1f MB", bytes / (1L shl 20).toDouble())
+        bytes >= 1L shl 10 -> String.format(idLocale, "%.1f KB", bytes / (1L shl 10).toDouble())
+        else -> "$bytes B"
+    }
+}
+
+private val monthNames = listOf(
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+)
+
+private val monthShortNames = listOf(
+    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+    "Jul", "Agu", "Sep", "Okt", "Nov", "Des"
+)
+
+fun monthName(month: Int): String = monthNames[(month - 1).coerceIn(0, 11)]
+
+fun monthShortName(month: Int): String = monthShortNames[(month - 1).coerceIn(0, 11)]
+
+fun yearMonthLabel(period: YearMonth): String = "${monthName(period.monthValue)} ${period.year}"
+
+fun chartMonthLabel(isoMonth: String): String =
+    runCatching {
+        val ym = YearMonth.parse(isoMonth)
+        "${monthShortName(ym.monthValue)} ${ym.year.toString().takeLast(2)}"
+    }.getOrDefault(isoMonth)
 
 /** Default deadline: end of current month for monthly, 31 Des for yearly. */
 fun defaultDeadline(period: String): String {
@@ -41,36 +95,17 @@ fun defaultDeadline(period: String): String {
 }
 
 fun daysUntil(iso: String): Long = runCatching {
-    java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(iso))
+    ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(iso))
 }.getOrDefault(0L)
 
-fun emojiForCategory(name: String, type: String): String = when {
-    name.contains("gaji", ignoreCase = true) -> "💼"
-    name.contains("bonus", ignoreCase = true) -> "🎁"
-    name.contains("freelance", ignoreCase = true) -> "💻"
-    name.contains("investasi", ignoreCase = true) -> "📈"
-    name.contains("hadiah", ignoreCase = true) -> "🎀"
-    name.contains("makan", ignoreCase = true) -> "🍽️"
-    name.contains("transport", ignoreCase = true) -> "🚗"
-    name.contains("tagihan", ignoreCase = true) -> "🧾"
-    name.contains("belanja", ignoreCase = true) -> "🛍️"
-    name.contains("hiburan", ignoreCase = true) -> "🎬"
-    name.contains("sehat", ignoreCase = true) -> "💊"
-    name.contains("didik", ignoreCase = true) || name.contains("pendidikan", ignoreCase = true) -> "📚"
-    type == "income" -> "💰"
-    else -> "📦"
-}
-
-fun emojiForGoal(title: String): String = when {
-    title.contains("hp", ignoreCase = true) || title.contains("phone", ignoreCase = true) -> "📱"
-    title.contains("sepatu", ignoreCase = true) -> "👟"
-    title.contains("laptop", ignoreCase = true) || title.contains("komputer", ignoreCase = true) -> "💻"
-    title.contains("motor", ignoreCase = true) -> "🏍️"
-    title.contains("mobil", ignoreCase = true) -> "🚗"
-    title.contains("rumah", ignoreCase = true) || title.contains("kpr", ignoreCase = true) -> "🏠"
-    title.contains("liburan", ignoreCase = true) || title.contains("travel", ignoreCase = true) -> "✈️"
-    title.contains("nikah", ignoreCase = true) || title.contains("wedding", ignoreCase = true) -> "💍"
-    title.contains("pendidikan", ignoreCase = true) || title.contains("kuliah", ignoreCase = true) -> "📚"
-    title.contains("gadget", ignoreCase = true) -> "🎧"
-    else -> "🎯"
+/** Saran setoran per bulan agar target selesai sebelum deadline. */
+fun monthlySavingNeeded(remaining: Long, deadlineIso: String): Long {
+    if (remaining <= 0) return 0
+    val today = LocalDate.now()
+    val deadline = runCatching { LocalDate.parse(deadlineIso) }.getOrDefault(today)
+    val months = ChronoUnit.MONTHS.between(
+        YearMonth.from(today),
+        YearMonth.from(deadline)
+    ).coerceAtLeast(1)
+    return (remaining + months - 1) / months
 }

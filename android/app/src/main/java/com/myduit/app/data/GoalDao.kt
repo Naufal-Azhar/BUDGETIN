@@ -32,17 +32,24 @@ interface GoalDao {
     )
     fun observeAll(): Flow<List<GoalWithProgress>>
 
-    @Query("SELECT * FROM goals WHERE id=:id")
-    suspend fun get(id: Long): Goal?
 
     @Insert
     suspend fun insert(g: Goal): Long
 
     @Update
-    suspend fun update(g: Goal)
+    suspend fun update(g: Goal): Int
 
     @Delete
     suspend fun delete(g: Goal)
+
+    @Query("SELECT * FROM goals WHERE id=:id LIMIT 1")
+    suspend fun get(id: Long): Goal?
+
+    @Query("SELECT COUNT(*) FROM goals WHERE photo=:path")
+    suspend fun photoUsage(path: String): Int
+
+    @Query("DELETE FROM goal_deposits WHERE goal_id=:goalId")
+    suspend fun deleteDepositsForGoal(goalId: Long)
 
     @Query("UPDATE goals SET status='done' WHERE id=:id")
     suspend fun markDone(id: Long)
@@ -53,12 +60,7 @@ interface GoalDao {
     @Insert
     suspend fun insertDeposit(d: GoalDeposit): Long
 
-    @Query("SELECT * FROM goal_deposits WHERE id=:id")
-    suspend fun getDeposit(id: Long): GoalDeposit?
 
     @Delete
     suspend fun deleteDeposit(d: GoalDeposit)
-
-    @Query("SELECT COALESCE(SUM(amount),0) FROM goal_deposits WHERE goal_id=:id")
-    suspend fun deposited(id: Long): Long
 }
