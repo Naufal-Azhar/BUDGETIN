@@ -68,15 +68,15 @@ import com.myduit.app.ui.PillShape
 import com.myduit.app.ui.Radius
 import com.myduit.app.ui.Space
 import com.myduit.app.ui.SurfaceSoft
+import com.myduit.app.ui.ImageSourceDialog
 import com.myduit.app.ui.defaultDeadline
 import com.myduit.app.ui.fmtDateFull
 import com.myduit.app.ui.fmtDateShort
 import com.myduit.app.ui.fmtIDR
 import com.myduit.app.ui.formatWithThousands
 import com.myduit.app.ui.goalIcon
-import com.myduit.app.ui.imageOnlyRequest
 import com.myduit.app.ui.monthlySavingNeeded
-import com.myduit.app.ui.rememberPhotoPicker
+import com.myduit.app.ui.rememberImageSourcePicker
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -121,8 +121,12 @@ fun GoalFormSheet(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showPhotoSource by remember { mutableStateOf(false) }
 
-    val picker = rememberPhotoPicker { photoUri = it }
+    val picker = rememberImageSourcePicker(
+        onPicked = { photoUri = it },
+        onError = { error = it }
+    )
 
     fun submit() {
         val parsed = target.filter { it.isDigit() }.toLongOrNull() ?: 0L
@@ -307,7 +311,7 @@ fun GoalFormSheet(
             } else {
                 SecondaryButton(
                     text = "Lampirkan foto",
-                    onClick = { picker.launch(imageOnlyRequest()) },
+                    onClick = { showPhotoSource = true },
                     modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Filled.PhotoCamera
                 )
@@ -328,6 +332,21 @@ fun GoalFormSheet(
             )
             Spacer(Modifier.height(Space.md))
         }
+    }
+
+    if (showPhotoSource) {
+        ImageSourceDialog(
+            title = "Lampirkan foto",
+            onDismiss = { showPhotoSource = false },
+            onCamera = {
+                showPhotoSource = false
+                picker.openCamera()
+            },
+            onGallery = {
+                showPhotoSource = false
+                picker.openGallery()
+            }
+        )
     }
 
     if (showDatePicker) {

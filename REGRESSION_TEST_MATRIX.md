@@ -77,6 +77,12 @@ Legenda: **PASS** = dijalankan dan lolos; **FAIL** = dijalankan dan gagal; **NOT
 | Langganan | **PASS** | Empty state, tombol |
 | Tema gelap | **PASS** | Dashboard setelah toggle |
 | Tema terang | **PASS** | Screenshot `.preview/audit-light.png`; teks sekunder terbaca |
+| Dialog Kamera/Galeri di transaksi | **PASS** | Dialog “Lampirkan foto / Kamera / Galeri / Batal” |
+| Ambil foto via kamera dari transaksi | **PASS** | Kamera terbuka, shutter → Done, kembali ke sheet dengan “Foto terlampir” + thumbnail |
+| Scan struk via kamera | **PASS** | Dialog “Scan struk”, kamera → OCR berjalan, pesan “Teks terbaca…” tampil |
+| Dialog Kamera/Galeri di target | **PASS** | Dialog yang sama muncul di form Target Baru |
+| Galeri dari dialog baru | **PASS (picker terbuka)** | `com.google.android.photopicker` terbuka; pemilihan file belum diselesaikan |
+| Izin/kamera tidak tersedia | NOT TESTED | Fallback pesan error dikodekan; belum diuji tanpa kamera |
 | Persistensi tema setelah process restart | NOT TESTED explicitly | DataStore dikodekan; belum force-stop + cek ulang di run ini |
 | Light/dark contrast otomatis | NOT TESTED | Perbaikan visual, bukan automated contrast check |
 | TalkBack / semantics chart | NOT TESTED | Chart Canvas belum punya semantics |

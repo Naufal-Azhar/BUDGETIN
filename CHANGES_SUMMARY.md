@@ -29,6 +29,11 @@ Audit ini tidak melakukan rewrite dan tidak mengganti stack. Perubahan berfokus 
 | `android/app/src/test/java/com/myduit/app/ui/FormatTest.kt` **(baru)** | 3 test format uang | Bukti format nominal/hide. |
 | `android/app/src/test/java/com/myduit/app/data/ValidationTest.kt` **(baru)** | 3 test tanggal + path foto | Bukti validasi. |
 | `android/app/src/test/java/com/myduit/app/data/ReceiptOcrTest.kt` **(baru)** | 2 test parser OCR | Bukti nominal/format Indonesia. |
+| `android/app/src/main/java/com/myduit/app/ui/PhotoPicker.kt` | Pemilih sumber gambar Kamera/Galeri + `ImageSourceDialog`; kamera memakai `TakePicture` + FileProvider cache URI | Kamera langsung, bukan hanya galeri. |
+| `android/app/src/main/AndroidManifest.xml` | Tambah FileProvider, `<queries>` `IMAGE_CAPTURE`, `file_paths` | Kamera tidak terdeteksi tanpa package-visibility query; FileProvider memberi URI aman ke app kamera. |
+| `android/app/src/main/res/xml/file_paths.xml` **(baru)** | Cache path `camera/` | Output foto kamera. |
+| `android/app/src/main/java/com/myduit/app/ui/components/TransactionEditorSheet.kt` | Lampirkan foto & Scan struk membuka dialog Kamera/Galeri; hasil kamera masuk ke preview/OCR | Fitur baru. |
+| `android/app/src/main/java/com/myduit/app/ui/components/GoalSheets.kt` | Lampirkan foto target memakai dialog Kamera/Galeri | Fitur baru. |
 | `BUG_AUDIT_REPORT.md`, `PERFORMANCE_BASELINE.md`, `REGRESSION_TEST_MATRIX.md`, `CHANGES_SUMMARY.md` | Artefak audit | Deliverable wajib. |
 
 ## 3. Perilaku yang berubah
@@ -65,7 +70,22 @@ Audit ini tidak melakukan rewrite dan tidak mengganti stack. Perubahan berfokus 
 - Smoke test: Beranda, Transaksi, Target, Lainnya, Dompet, Budget, Analitik, Transaksi berulang, Langganan.
 - Tidak diuji: lihat `REGRESSION_TEST_MATRIX.md`.
 
-## 6. Catatan rollback
+## 6. Tambahan fitur setelah audit: Kamera + Galeri
+
+Ditambahkan pada 2026-11-18 setelah audit:
+
+- Tombol **Lampirkan foto** di form transaksi dan target sekarang membuka dialog **Kamera / Galeri**.
+- Pilihan **Kamera** membuka aplikasi kamera perangkat dan menyimpan hasil ke cache lewat FileProvider; hasil langsung menjadi `photoUri` yang dipakai preview dan `PhotoStore`.
+- Pilihan **Galeri** tetap memakai system Photo Picker.
+- **Scan struk (offline)**:
+  - Jika sudah ada foto terlampir, scan langsung memakai foto itu.
+  - Jika belum ada foto, muncul dialog Kamera/Galeri, lalu OCR berjalan setelah gambar didapat.
+- File yang diperlukan: `PhotoPicker.kt`, `file_paths.xml`, `<queries>` dan `<provider>` di manifest.
+- Verifikasi emulator: dialog muncul di transaksi dan target, kamera terbuka, shutter → Done mengembalikan foto, thumbnail “Foto terlampir” tampil, scan via kamera menjalankan OCR serta menampilkan pesan hasil, dan opsi Galeri membuka system Photo Picker.
+- Pemilihan file dari galeri belum diselesaikan pada run ini; jalur Photo Picker lama tidak diubah.
+- Batasan: kamera bergantung pada aplikasi kamera perangkat; foto kamera disimpan sementara di cache sampai disalin `PhotoStore`.
+
+## 7. Catatan rollback
 
 - Jika migrasi perlu diubah lagi, jangan menambah `fallbackToDestructiveMigration`. Tambah `Migration(2, 3)` baru dan uji dengan salinan DB.
 - Perubahan cleanup foto bergantung pada `photoUsage`; jika skema foto berubah, perbarui kedua query (`transactions.photo`, `goals.photo`).

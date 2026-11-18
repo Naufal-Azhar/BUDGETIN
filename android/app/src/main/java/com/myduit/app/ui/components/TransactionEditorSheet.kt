@@ -75,11 +75,11 @@ import com.myduit.app.ui.Radius
 import com.myduit.app.ui.Space
 import com.myduit.app.ui.SurfaceSoft
 import com.myduit.app.ui.categoryIcon
+import com.myduit.app.ui.ImageSourceDialog
 import com.myduit.app.ui.fmtDateFull
 import com.myduit.app.ui.fmtIDR
 import com.myduit.app.ui.formatWithThousands
-import com.myduit.app.ui.imageOnlyRequest
-import com.myduit.app.ui.rememberPhotoPicker
+import com.myduit.app.ui.rememberImageSourcePicker
 import com.myduit.app.ui.walletIcon
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -163,6 +163,7 @@ fun TransactionEditorSheet(
     var scanning by remember { mutableStateOf(false) }
     var scanInfo by remember { mutableStateOf<String?>(null) }
     var scanAfterPick by remember { mutableStateOf(false) }
+    var showPhotoSource by remember { mutableStateOf(false) }
 
     val effectiveEditing = editing.takeUnless { asNew }
 
@@ -197,15 +198,21 @@ fun TransactionEditorSheet(
         }
     }
 
-    val picker = rememberPhotoPicker { uri ->
-        photoUri = uri
-        if (uri == null) {
-            scanAfterPick = false
-        } else if (scanAfterPick) {
-            scanAfterPick = false
-            scanReceipt(uri)
+    val photoPicker = rememberImageSourcePicker(
+        onPicked = { uri ->
+            photoUri = uri
+            if (uri == null) {
+                scanAfterPick = false
+            } else if (scanAfterPick) {
+                scanAfterPick = false
+                scanReceipt(uri)
+            }
+        },
+        onError = { message ->
+            error = message
+            if (scanAfterPick) scanAfterPick = false
         }
-    }
+    )
     val availableCategories = categories.filter { it.type == entryType }
     val isTransfer = entryType == "transfer"
 
@@ -549,7 +556,10 @@ fun TransactionEditorSheet(
                 } else {
                     SecondaryButton(
                         text = "Lampirkan foto",
-                        onClick = { picker.launch(imageOnlyRequest()) },
+                        onClick = {
+                            scanAfterPick = false
+                            showPhotoSource = true
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         icon = Icons.Filled.PhotoCamera
                     )
@@ -565,7 +575,7 @@ fun TransactionEditorSheet(
                             scanReceipt(uri)
                         } else {
                             scanAfterPick = true
-                            picker.launch(imageOnlyRequest())
+                            showPhotoSource = true
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -645,6 +655,24 @@ fun TransactionEditorSheet(
             }
             Spacer(Modifier.height(Space.md))
         }
+    }
+
+    if (showPhotoSource) {
+        ImageSourceDialog(
+            title = if (scanAfterPick) "Scan struk" else "Lampirkan foto",
+            onDismiss = {
+                showPhotoSource = false
+                scanAfterPick = false
+            },
+            onCamera = {
+                showPhotoSource = false
+                photoPicker.openCamera()
+            },
+            onGallery = {
+                showPhotoSource = false
+                photoPicker.openGallery()
+            }
+        )
     }
 
     if (showDatePicker) {
