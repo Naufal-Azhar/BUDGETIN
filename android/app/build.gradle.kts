@@ -4,6 +4,18 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+class RoomSchemaArgProvider(
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val schemaDir: File
+) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf("room.schemaLocation=${schemaDir.path}")
+}
+
+ksp {
+    arg(RoomSchemaArgProvider(file("schemas")))
+}
+
 android {
     namespace = "com.myduit.app"
     compileSdk = 37
@@ -14,6 +26,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "com.myduit.app.MyduitCheckRunner"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -27,6 +40,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    sourceSets.getByName("androidTest").assets.srcDir("schemas")
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }

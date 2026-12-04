@@ -113,7 +113,6 @@ fun SubscriptionsScreen(container: AppContainer, onBack: () -> Unit) {
     var editing by remember { mutableStateOf<Subscription?>(null) }
     var toDelete by remember { mutableStateOf<Subscription?>(null) }
     var toPay by remember { mutableStateOf<Subscription?>(null) }
-    var paying by remember { mutableStateOf(false) }
 
     val active = subscriptions.filter { it.active }
     val monthlyEquivalent = active.sumOf { monthlySubscriptionEquivalent(it.amount, it.cycle) }
@@ -276,15 +275,13 @@ fun SubscriptionsScreen(container: AppContainer, onBack: () -> Unit) {
             confirmLabel = "Tandai dibayar",
             onDismiss = { toPay = null },
             onConfirm = {
+                toPay = null
                 scope.launch {
-                    paying = true
                     runCatching { vm.markPaid(subscription) }
                         .onSuccess {
-                            paying = false
                             snackbar.showSnackbar("Pembayaran dicatat")
                         }
                         .onFailure {
-                            paying = false
                             snackbar.showSnackbar(it.message ?: "Gagal mencatat pembayaran")
                         }
                 }

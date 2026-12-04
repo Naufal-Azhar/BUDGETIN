@@ -41,6 +41,8 @@ data class BackupPreview(
     val transfers: Int,
     val recurring: Int,
     val subscriptions: Int,
+    val receipts: Int,
+    val receiptItems: Int,
     val exportedAt: String?,
     val version: Int
 )
@@ -204,6 +206,7 @@ object BackupManager {
                 check(uploadsDir.isDirectory || uploadsDir.mkdirs()) { "Tidak bisa membuat folder foto" }
                 val oldPhotos = uploadsDir.listFiles().orEmpty().toList()
                 SQLiteDatabase.openDatabase(tmpDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { src ->
+                    val legacy = validateBackupDatabase(src)
                     // Fresh names keep existing photos intact until the DB commits. A crash
                     // can leave orphan files, but never replaces/deletes a live photo early.
                     photos.values.forEach { path ->
@@ -225,23 +228,22 @@ object BackupManager {
                             w.execSQL("DELETE FROM wallets")
                             w.execSQL("DELETE FROM goal_deposits")
                             w.execSQL("DELETE FROM goals")
+                            w.execSQL("DELETE FROM receipt_items")
+                            w.execSQL("DELETE FROM receipts")
                             w.execSQL("DELETE FROM transactions")
+                            w.execSQL("DELETE FROM receipt_corrections")
                             w.execSQL("DELETE FROM categories")
                             DataCopier.copyAll(src, w) { path ->
                                 require(PhotoStore.isValidPath(path)) { "Path foto database tidak valid" }
                                 requireNotNull(photos[path]) { "Foto database tidak ditemukan dalam backup" }
                             }
-                            // Old backups have no wallets: keep the app usable with one default wallet.
-                            w.execSQL(
-                                """INSERT INTO wallets (name,type,initial_balance,color_index,archived,created_at)
-                                   SELECT 'Tunai','cash',0,0,0,''
-                                   WHERE NOT EXISTS (SELECT 1 FROM wallets)"""
-                            )
-                            w.execSQL(
-                                """UPDATE transactions
-                                   SET wallet_id=(SELECT id FROM wallets ORDER BY id LIMIT 1)
-                                   WHERE wallet_id IS NULL"""
-                            )
+                            if (legacy) {
+                                w.execSQL(
+                                    """INSERT INTO wallets (name,type,initial_balance,color_index,archived,created_at)
+                                       VALUES ('Tunai','cash',0,0,0,'')"""
+                                )
+                                w.execSQL("UPDATE transactions SET wallet_id=(SELECT id FROM wallets)")
+                            }
                         }
                         committed = true
                     }
@@ -328,21 +330,30 @@ object BackupManager {
                 var transfers = 0
                 var recurring = 0
                 var subscriptions = 0
+                var receipts = 0
+                var receiptItems = 0
                 SQLiteDatabase.openDatabase(tmpDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                    fun count(table: String): Int = runCatching {
+                    val legacy = validateBackupDatabase(db)
+                    fun count(table: String): Int =
                         db.rawQuery("SELECT COUNT(*) FROM $table", null).use { c ->
-                            if (c.moveToFirst()) c.getInt(0) else 0
+                            check(c.moveToFirst()) { "Isi tabel backup tidak bisa dibaca" }
+                            c.getInt(0)
                         }
-                    }.getOrDefault(0)
                     categories = count("categories")
                     transactions = count("transactions")
                     goals = count("goals")
                     deposits = count("goal_deposits")
-                    wallets = count("wallets")
-                    budgets = count("budgets")
-                    transfers = count("transfers")
-                    recurring = count("recurring_templates")
-                    subscriptions = count("subscriptions")
+                    if (!legacy) {
+                        wallets = count("wallets")
+                        budgets = count("budgets")
+                        transfers = count("transfers")
+                        recurring = count("recurring_templates")
+                        subscriptions = count("subscriptions")
+                    }
+                    if (db.version >= 3) {
+                        receipts = count("receipts")
+                        receiptItems = count("receipt_items")
+                    }
                 }
 
                 val manifest = runCatching { JSONObject(manifestText.toString()) }.getOrNull()
@@ -373,6 +384,8 @@ object BackupManager {
                     transfers = transfers,
                     recurring = recurring,
                     subscriptions = subscriptions,
+                    receipts = receipts,
+                    receiptItems = receiptItems,
                     exportedAt = manifest?.optString("exportedAt")?.takeIf { it.isNotBlank() },
                     version = manifest?.optInt("version", 1) ?: 1
                 )
@@ -380,6 +393,21 @@ object BackupManager {
                 tmpDb.delete()
             }
         }
+    }
+
+    private fun validateBackupDatabase(db: SQLiteDatabase): Boolean {
+        val tables = db.rawQuery(
+            """SELECT name FROM sqlite_master WHERE type='table'
+               AND name NOT GLOB 'sqlite_*' AND name NOT IN ('android_metadata', 'room_master_table')""",
+            null
+        ).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+        val legacy = isLegacyBackup(db.version, tables)
+        db.rawQuery("PRAGMA quick_check", null).use { c ->
+            require(c.moveToFirst() && c.getString(0) == "ok" && !c.moveToNext()) {
+                "Database backup rusak"
+            }
+        }
+        return legacy
     }
 
     private fun addFile(zip: ZipOutputStream, file: File, entryName: String) {

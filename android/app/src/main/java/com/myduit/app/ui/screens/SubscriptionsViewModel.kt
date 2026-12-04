@@ -36,6 +36,6 @@ class SubscriptionsViewModel(private val container: AppContainer) : ViewModel() 
 
     suspend fun setActive(id: Long, active: Boolean) = repo.setSubscriptionActive(id, active)
 
-    suspend fun markPaid(subscription: Subscription): Long? =
+    suspend fun markPaid(subscription: Subscription): Long =
         repo.markSubscriptionPaid(subscription, LocalDate.now())
 }

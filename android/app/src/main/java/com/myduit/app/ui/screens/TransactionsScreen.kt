@@ -354,6 +354,9 @@ fun TransactionsScreen(container: AppContainer) {
                 showQuickAdd = false
                 editing = null
             },
+            onCheckDuplicate = vm::hasSimilarTransaction,
+            onLoadReceipt = vm::getReceiptDetails,
+            onFindCorrections = vm::findReceiptCorrections,
             onSubmit = { draft ->
                 lastSavedAsNew = draft.id == 0L
                 vm.save(
@@ -367,7 +370,9 @@ fun TransactionsScreen(container: AppContainer) {
                     photoPath = draft.photoPath,
                     newPhoto = draft.newPhoto,
                     barcode = draft.barcode,
-                    createdAt = draft.createdAt
+                    createdAt = draft.createdAt,
+                    receipt = draft.receipt,
+                    learning = draft.learning
                 )
             },
             onSubmitTransfer = { draft ->

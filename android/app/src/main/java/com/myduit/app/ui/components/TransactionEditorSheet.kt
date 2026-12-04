@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +57,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,8 +65,12 @@ import coil.compose.AsyncImage
 import com.myduit.app.data.Category
 import com.myduit.app.data.PhotoStore
 import com.myduit.app.data.ReceiptOcr
+import com.myduit.app.data.ReceiptCorrection
 import com.myduit.app.data.Transaction
 import com.myduit.app.data.WalletWithBalance
+import com.myduit.app.intelligence.classifier.ReceiptClassifier
+import com.myduit.app.domain.model.ReceiptDetails
+import com.myduit.app.domain.model.ReceiptLearning
 import com.myduit.app.ui.Accent
 import com.myduit.app.ui.CardSurface
 import com.myduit.app.ui.Expense
@@ -81,6 +89,7 @@ import com.myduit.app.ui.fmtIDR
 import com.myduit.app.ui.formatWithThousands
 import com.myduit.app.ui.rememberImageSourcePicker
 import com.myduit.app.ui.walletIcon
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -96,7 +105,9 @@ data class TrxDraft(
     val photoPath: String?,
     val newPhoto: Uri?,
     val barcode: String?,
-    val createdAt: String
+    val createdAt: String,
+    val receipt: ReceiptDetails?,
+    val learning: ReceiptLearning?
 )
 
 data class TransferDraft(
@@ -107,6 +118,15 @@ data class TransferDraft(
     val note: String
 )
 
+private data class ScanReview(
+    val message: String,
+    val details: ReceiptDetails,
+    val form: ReceiptForm,
+    val corrections: Map<String, ReceiptCorrection>,
+    val replace: Boolean
+)
+private data class PendingTransaction(val draft: TrxDraft, val keepOpen: Boolean)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionEditorSheet(
@@ -115,6 +135,9 @@ fun TransactionEditorSheet(
     editing: Transaction?,
     hide: Boolean = false,
     onDismiss: () -> Unit,
+    onCheckDuplicate: suspend (Long, String, Long, Long?, LocalDate) -> Boolean,
+    onLoadReceipt: suspend (Long) -> ReceiptDetails?,
+    onFindCorrections: suspend (List<String>) -> Map<String, ReceiptCorrection>,
     onSubmit: suspend (TrxDraft) -> Unit,
     onSubmitTransfer: suspend (TransferDraft) -> Unit = {},
     onDelete: suspend (Transaction) -> Unit = {},
@@ -140,7 +163,7 @@ fun TransactionEditorSheet(
         )
     }
     var walletId by remember(editing?.id) {
-        mutableStateOf(editing?.walletId ?: activeWallets.firstOrNull()?.id)
+        mutableStateOf(if (editing == null) activeWallets.firstOrNull()?.id else editing.walletId)
     }
     var fromWalletId by remember { mutableLongStateOf(activeWallets.firstOrNull()?.id ?: 0L) }
     var toWalletId by remember {
@@ -161,19 +184,47 @@ fun TransactionEditorSheet(
     var showDelete by remember { mutableStateOf(false) }
     var asNew by remember(editing?.id) { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
-    var scanInfo by remember { mutableStateOf<String?>(null) }
+    var scanReview by remember(editing?.id) { mutableStateOf<ScanReview?>(null) }
+    var receiptForm by remember(editing?.id) { mutableStateOf<ReceiptForm?>(null) }
+    var receiptChanged by remember(editing?.id) { mutableStateOf(false) }
+    var receiptExpanded by remember(editing?.id) { mutableStateOf(false) }
+    var receiptReady by remember(editing?.id) { mutableStateOf(editing == null) }
+    var rememberCorrections by remember(editing?.id) { mutableStateOf(false) }
+    var categoryChosenAfterScan by remember(editing?.id) { mutableStateOf(false) }
+    var possibleDuplicate by remember { mutableStateOf<PendingTransaction?>(null) }
     var scanAfterPick by remember { mutableStateOf(false) }
     var showPhotoSource by remember { mutableStateOf(false) }
 
     val effectiveEditing = editing.takeUnless { asNew }
 
+    LaunchedEffect(effectiveEditing?.id) {
+        if (effectiveEditing != null) {
+            try {
+                receiptForm = onLoadReceipt(effectiveEditing.id)?.let(::ReceiptForm)
+                receiptReady = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = "Rincian struk gagal dibuka. Data lama tidak akan diubah jika transaksi disimpan."
+            }
+        }
+    }
+
+    fun editReceipt(form: ReceiptForm) {
+        receiptForm = form
+        receiptChanged = true
+    }
+
     fun scanReceipt(uri: Uri) {
         scope.launch {
             scanning = true
-            scanInfo = null
+            scanReview = null
+            categoryChosenAfterScan = false
             error = null
-            runCatching { ReceiptOcr.scan(ctx, uri) }
-                .onSuccess { result ->
+            runCatching {
+                val result = ReceiptOcr.scan(ctx, uri)
+                result to onFindCorrections(result.items.map { it.name })
+            }.onSuccess { (result, corrections) ->
                     val filled = mutableListOf<String>()
                     result.amount?.let {
                         amount = formatWithThousands(it.toString())
@@ -187,25 +238,41 @@ fun TransactionEditorSheet(
                         note = result.merchant
                         filled += "catatan"
                     }
-                    scanInfo = if (filled.isEmpty()) {
-                        "Teks terbaca, tetapi nominal/tanggal tidak ditemukan. Isi manual."
-                    } else {
-                        "Terisi dari struk: ${filled.joinToString(", ")}. Periksa lagi sebelum menyimpan."
+                    val message = buildList {
+                        if (filled.isNotEmpty()) {
+                            add("Terisi dari struk: ${filled.joinToString(", ")}. Periksa sebelum menyimpan.")
+                        }
+                        addAll(result.warnings)
+                    }.joinToString("\n")
+                    val details = ReceiptDetails(result.merchant, result.items)
+                    val form = ReceiptForm(
+                        details.copy(items = ReceiptClassifier.applyCorrections(details.items, corrections)), details.items
+                    )
+                    val replace = receiptForm != null
+                    if (!replace && (details.merchant != null || details.items.isNotEmpty())) {
+                        editReceipt(form)
                     }
+                    scanReview = ScanReview(message, details, form, corrections, replace)
                 }
-                .onFailure { error = it.message ?: "Gagal memindai struk" }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    error = it.message ?: "Gagal memindai struk"
+                }
             scanning = false
         }
     }
 
     val photoPicker = rememberImageSourcePicker(
         onPicked = { uri ->
-            photoUri = uri
             if (uri == null) {
                 scanAfterPick = false
-            } else if (scanAfterPick) {
-                scanAfterPick = false
-                scanReceipt(uri)
+            } else {
+                photoUri = uri
+                scanReview = null
+                if (scanAfterPick) {
+                    scanAfterPick = false
+                    scanReceipt(uri)
+                }
             }
         },
         onError = { message ->
@@ -216,8 +283,8 @@ fun TransactionEditorSheet(
     val availableCategories = categories.filter { it.type == entryType }
     val isTransfer = entryType == "transfer"
 
-    LaunchedEffect(activeWallets, editing?.id) {
-        if (walletId == null || activeWallets.none { it.id == walletId }) {
+    LaunchedEffect(activeWallets, effectiveEditing?.id) {
+        if (effectiveEditing == null && activeWallets.none { it.id == walletId }) {
             walletId = activeWallets.firstOrNull()?.id
         }
         if (fromWalletId == 0L || activeWallets.none { it.id == fromWalletId }) {
@@ -233,6 +300,44 @@ fun TransactionEditorSheet(
             delay(220)
             amountFocus.requestFocus()
             keyboard?.show()
+        }
+    }
+
+    fun saveTransaction(pending: PendingTransaction, checkDuplicate: Boolean) {
+        if (saving) return
+        saving = true
+        error = null
+        scope.launch {
+            val draft = pending.draft
+            try {
+                if (checkDuplicate && onCheckDuplicate(draft.id, draft.type, draft.amount, draft.walletId, draft.date)) {
+                    possibleDuplicate = pending
+                    return@launch
+                }
+                onSubmit(draft)
+                onSaved()
+                if (pending.keepOpen) {
+                    amount = ""
+                    note = ""
+                    photoUri = null
+                    scanReview = null
+                    receiptForm = null
+                    receiptChanged = false
+                    receiptExpanded = false
+                    rememberCorrections = false
+                    categoryChosenAfterScan = false
+                    photoPath = null
+                    amountFocus.requestFocus()
+                } else {
+                    onDismiss()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "Gagal menyimpan transaksi"
+            } finally {
+                saving = false
+            }
         }
     }
 
@@ -286,42 +391,32 @@ fun TransactionEditorSheet(
             error = "Pilih kategori terlebih dahulu"
             return
         }
-        scope.launch {
-            saving = true
-            error = null
-            runCatching {
-                onSubmit(
-                    TrxDraft(
-                        id = if (asNew) 0L else (editing?.id ?: 0L),
-                        type = entryType,
-                        amount = parsed,
-                        categoryId = categoryId,
-                        walletId = walletId,
-                        date = date,
-                        note = note.trim(),
-                        photoPath = photoPath,
-                        newPhoto = photoUri,
-                        barcode = if (asNew) null else editing?.barcode,
-                        createdAt = if (asNew) "" else editing?.createdAt ?: ""
-                    )
-                )
-            }.onSuccess {
-                saving = false
-                onSaved()
-                if (keepOpen) {
-                    amount = ""
-                    note = ""
-                    photoUri = null
-                    photoPath = null
-                    amountFocus.requestFocus()
-                } else {
-                    onDismiss()
-                }
-            }.onFailure {
-                saving = false
-                error = it.message ?: "Gagal menyimpan transaksi"
-            }
-        }
+        val receipt = if (receiptChanged) try {
+            receiptForm?.details()?.let { if (entryType == "expense") it else it.copy(allocateCategories = false) }
+        } catch (e: IllegalArgumentException) {
+            receiptExpanded = true
+            error = e.message
+            return
+        } else null
+        val draft = TrxDraft(
+            id = effectiveEditing?.id ?: 0L,
+            type = entryType,
+            amount = parsed,
+            categoryId = categoryId,
+            walletId = walletId,
+            date = date,
+            note = note.trim(),
+            photoPath = photoPath,
+            newPhoto = photoUri,
+            barcode = effectiveEditing?.barcode,
+            createdAt = effectiveEditing?.createdAt.orEmpty(),
+            receipt = receipt,
+            learning = if (rememberCorrections && receipt != null && scanReview?.replace == false) {
+                receiptForm?.learning(categoryChosenAfterScan && entryType == "expense" && !receipt.allocateCategories)
+                    ?.takeIf { it.names.isNotEmpty() || it.categoryProduct != null }
+            } else null
+        )
+        saveTransaction(PendingTransaction(draft, keepOpen), checkDuplicate = scanReview != null)
     }
 
     ModalBottomSheet(
@@ -376,6 +471,7 @@ fun TransactionEditorSheet(
                     onClick = {
                         entryType = "expense"
                         categoryId = categories.firstOrNull { it.type == "expense" }?.id ?: 0L
+                        categoryChosenAfterScan = false
                     }
                 )
                 PillChip(
@@ -384,6 +480,7 @@ fun TransactionEditorSheet(
                     onClick = {
                         entryType = "income"
                         categoryId = categories.firstOrNull { it.type == "income" }?.id ?: 0L
+                        categoryChosenAfterScan = false
                     }
                 )
                 if (editing == null && activeWallets.size >= 2) {
@@ -495,7 +592,10 @@ fun TransactionEditorSheet(
                             PillChip(
                                 text = category.name,
                                 selected = categoryId == category.id,
-                                onClick = { categoryId = category.id },
+                                onClick = {
+                                    categoryId = category.id
+                                    categoryChosenAfterScan = true
+                                },
                                 icon = categoryIcon(category.name, category.type)
                             )
                         }
@@ -504,11 +604,16 @@ fun TransactionEditorSheet(
                 Spacer(Modifier.height(Space.lg))
                 WalletChips(
                     title = "Dompet",
-                    wallets = activeWallets,
+                    wallets = wallets.filter { !it.archived || it.id == effectiveEditing?.walletId },
                     selectedId = walletId,
                     onSelect = { walletId = it },
                     hide = hide
                 )
+                if (effectiveEditing != null) {
+                    TextButton(onClick = { walletId = null }, enabled = walletId != null) {
+                        Text(if (walletId == null) "Tanpa dompet" else "Jadikan tanpa dompet")
+                    }
+                }
             }
 
             Spacer(Modifier.height(Space.lg))
@@ -544,9 +649,11 @@ fun TransactionEditorSheet(
                         Column(Modifier.weight(1f)) {
                             Text("Foto terlampir", style = MaterialTheme.typography.titleSmall, color = Ink)
                             TextButton(
+                                enabled = !scanning && !saving,
                                 onClick = {
                                     photoPath = null
                                     photoUri = null
+                                    scanReview = null
                                 }
                             ) {
                                 Text("Hapus foto", color = Expense)
@@ -579,7 +686,7 @@ fun TransactionEditorSheet(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !scanning,
+                    enabled = !scanning && !saving && receiptReady,
                     icon = Icons.Filled.DocumentScanner
                 )
                 Text(
@@ -587,13 +694,65 @@ fun TransactionEditorSheet(
                     style = MaterialTheme.typography.labelSmall,
                     color = Muted
                 )
-                if (scanInfo != null) {
+                scanReview?.let { review ->
                     Spacer(Modifier.height(Space.xs))
                     Text(
-                        scanInfo!!,
+                        review.message,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
+                    if (review.details.items.isNotEmpty()) {
+                        val suggested = remember(review, categories) {
+                            ReceiptClassifier.suggestExpenseCategory(review.details.items, categories, review.corrections)
+                        }
+                        if (entryType == "expense" && suggested != null && suggested.id != categoryId) {
+                            TextButton(onClick = { categoryId = suggested.id }) {
+                                Text("Pakai saran kategori: ${suggested.name}")
+                            }
+                        }
+                    }
+                    if (review.replace && (review.details.items.isNotEmpty() || review.details.merchant != null)) {
+                        TextButton(enabled = !saving && !scanning, onClick = {
+                            editReceipt(review.form)
+                            receiptExpanded = true
+                            scanReview = review.copy(replace = false)
+                        }) { Text("Ganti rincian dengan hasil scan baru") }
+                    }
+                }
+                val form = receiptForm
+                if (form != null) {
+                    TextButton(onClick = { receiptExpanded = !receiptExpanded }) {
+                        Text(if (receiptExpanded) "Tutup rincian struk" else "Tinjau rincian struk (${form.items.size} barang)")
+                    }
+                    if (receiptExpanded) ReceiptEditor(
+                        form, enabled = !saving && !scanning,
+                        expenseCategories = if (entryType == "expense") availableCategories else emptyList(),
+                        amount = amount.filter { it.isDigit() }.toLongOrNull(), hide = hide, onChange = ::editReceipt
+                    )
+                    if (scanReview?.replace == false && form.items.any { it.sourceKey != null }) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().toggleable(
+                                value = rememberCorrections,
+                                enabled = !saving && !scanning,
+                                role = Role.Checkbox,
+                                onValueChange = { rememberCorrections = it }
+                            ).minimumInteractiveComponentSize(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = rememberCorrections,
+                                enabled = !saving && !scanning,
+                                onCheckedChange = null
+                            )
+                            Spacer(Modifier.width(Space.sm))
+                            Text("Ingat nama yang dikoreksi dan kategori yang dipilih untuk satu produk.")
+                        }
+                    }
+                } else if (receiptReady) {
+                    TextButton(enabled = !saving && !scanning, onClick = {
+                        editReceipt(ReceiptForm("", emptyList()))
+                        receiptExpanded = true
+                    }) { Text("Tambah rincian struk") }
                 }
             }
 
@@ -633,9 +792,16 @@ fun TransactionEditorSheet(
                             date = LocalDate.now()
                             photoPath = null
                             photoUri = null
+                            scanReview = null
+                            receiptForm = null
+                            receiptChanged = false
+                            receiptExpanded = false
+                            receiptReady = true
+                            rememberCorrections = false
+                            categoryChosenAfterScan = false
                             error = null
                         },
-                        enabled = !saving,
+                        enabled = !saving && !scanning,
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
@@ -680,6 +846,16 @@ fun TransactionEditorSheet(
             initial = date,
             onDismiss = { showDatePicker = false },
             onSelect = { date = it }
+        )
+    }
+
+    possibleDuplicate?.let { pending ->
+        ConfirmDialog(
+            title = "Transaksi mungkin duplikat",
+            message = "Sudah ada transaksi dengan tanggal, jenis, nominal, dan dompet yang sama. Periksa sebelum mencatatnya lagi.",
+            confirmLabel = "Tetap simpan",
+            onDismiss = { possibleDuplicate = null },
+            onConfirm = { saveTransaction(pending, checkDuplicate = false) }
         )
     }
 

@@ -5,7 +5,17 @@ import android.net.Uri
 import androidx.room.withTransaction
 import com.myduit.app.backup.BackupManager
 import com.myduit.app.backup.CsvExporter
+import com.myduit.app.domain.model.ReceiptDetails
+import com.myduit.app.domain.model.ReceiptItem
+import com.myduit.app.domain.model.ReceiptLearning
+import com.myduit.app.domain.model.allocateReceiptAmount
+import com.myduit.app.domain.model.MAX_RECEIPT_ITEMS
+import com.myduit.app.intelligence.classifier.ReceiptClassifier
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -25,6 +35,7 @@ class MyduitRepository(
     private val transferDao = db.transferDao()
     private val recurringDao = db.recurringDao()
     private val subscriptionDao = db.subscriptionDao()
+    private val receiptDao = db.receiptDao()
 
     // ---- Categories ----
     fun observeCategories(): Flow<List<Category>> = catDao.observeAll()
@@ -37,11 +48,12 @@ class MyduitRepository(
         return catDao.insert(Category(name = name.trim(), type = type))
     }
 
-    suspend fun deleteCategory(c: Category) {
+    suspend fun deleteCategory(c: Category) = db.withTransaction {
         val used = catDao.usageCount(c.id) +
             budgetDao.usageCount(c.id) +
             recurringDao.categoryCount(c.id) +
-            subscriptionDao.categoryCount(c.id)
+            subscriptionDao.categoryCount(c.id) +
+            receiptDao.categoryUse(c.id)
         if (used > 0)
             throw IllegalStateException("Kategori masih dipakai transaksi, budget, atau fitur lain")
         catDao.delete(c)
@@ -65,13 +77,76 @@ class MyduitRepository(
     fun observeCategoryBreakdown(year: String, month: String?): Flow<List<CategoryTotal>> =
         trxDao.categoryBreakdown(year, month)
 
-    suspend fun saveTrx(t: Transaction): Long {
+    suspend fun hasSimilarTransaction(id: Long, type: String, amount: Long, walletId: Long?, date: LocalDate): Boolean =
+        trxDao.hasSimilarTransaction(id, type, amount, walletId, date.toString())
+
+    suspend fun getReceiptDetails(transactionId: Long): ReceiptDetails? = db.withTransaction { readReceipt(transactionId) }
+
+    private suspend fun readReceipt(transactionId: Long): ReceiptDetails? {
+        val header = receiptDao.get(transactionId) ?: return null
+        val items = receiptDao.items(transactionId)
+        return ReceiptDetails(header.merchant, items.map {
+            ReceiptItem(it.name, it.quantity, it.unitPrice, it.lineTotal, it.categoryId)
+        }, allocateCategories = items.any { it.allocatedAmount != null })
+    }
+
+    suspend fun findReceiptCorrections(products: List<String>): Map<String, ReceiptCorrection> {
+        val keys = products.mapNotNull(ReceiptClassifier::productKey).distinct().take(MAX_RECEIPT_ITEMS)
+        return if (keys.isEmpty()) emptyMap() else receiptDao.corrections(keys).associateBy(ReceiptCorrection::productKey)
+    }
+
+    suspend fun clearReceiptCorrections(): Int = receiptDao.clearCorrections()
+
+    suspend fun saveTrx(
+        t: Transaction,
+        receipt: ReceiptDetails? = null,
+        learning: ReceiptLearning? = null
+    ): Long = db.withTransaction {
         validateTrx(t)
-        return if (t.id == 0L) trxDao.insert(t)
-        else {
+        val previous = if (receipt == null && t.id != 0L) trxDao.get(t.id) else null
+        val revisedReceipt = receipt ?: previous?.takeIf { it.amount != t.amount || it.type != t.type }?.let {
+            readReceipt(t.id)?.takeIf { it.allocateCategories }?.let { saved ->
+                saved.copy(allocateCategories = t.type == "expense")
+            }
+        }
+        revisedReceipt?.validate()
+        val amounts = revisedReceipt?.takeIf { it.allocateCategories }?.let {
+            require(t.type == "expense") { "Alokasi struk hanya berlaku untuk pengeluaran." }
+            allocateReceiptAmount(t.amount, it.items)
+        }
+        revisedReceipt?.items?.mapNotNull(ReceiptItem::categoryId)?.distinct()?.forEach { categoryId ->
+            require(catDao.get(categoryId)?.type == "expense") { "Kategori barang tidak ditemukan." }
+        }
+        val id = if (t.id == 0L) trxDao.insert(t) else {
             require(trxDao.update(t) > 0) { "Transaksi tidak ditemukan" }
             t.id
         }
+        if (revisedReceipt != null) {
+            receiptDao.delete(id)
+            receiptDao.insert(ReceiptRecord(id, revisedReceipt.merchant))
+            receiptDao.insertItems(revisedReceipt.items.mapIndexed { index, item ->
+                ReceiptItemRecord(id, index, item.name, item.quantity, item.unitPrice, item.lineTotal,
+                    item.categoryId, amounts?.get(index))
+            })
+        }
+        if (learning != null) {
+            val keys = learning.names.keys + listOfNotNull(learning.categoryProduct)
+            require(receipt != null && keys.size <= MAX_RECEIPT_ITEMS)
+            require(keys.all { ReceiptClassifier.productKey(it) == it })
+            require(learning.names.values.all { name -> receipt.items.any { it.name == name } })
+            if (learning.categoryProduct != null) {
+                require(t.type == "expense" && catDao.get(t.categoryId)?.type == "expense") { "Kategori pengeluaran tidak ditemukan." }
+            }
+            val existing = findReceiptCorrections(keys.toList())
+            receiptDao.saveCorrections(keys.map { key ->
+                ReceiptCorrection(
+                    key,
+                    learning.names[key] ?: existing[key]?.correctedName,
+                    if (key == learning.categoryProduct) t.categoryId else existing[key]?.categoryId
+                )
+            })
+        }
+        id
     }
 
     suspend fun saveTrxWithPhoto(
@@ -85,33 +160,40 @@ class MyduitRepository(
         newPhoto: Uri?,
         walletId: Long? = null,
         barcode: String? = null,
-        createdAt: String = ""
+        createdAt: String = "",
+        receipt: ReceiptDetails? = null,
+        learning: ReceiptLearning? = null
     ): Long {
+        receipt?.validate()
         val existing = if (id != 0L) trxDao.get(id) else null
         val path = if (newPhoto != null) PhotoStore.copyFromUri(ctx, newPhoto) else photoPath
-        return try {
-            val savedId = saveTrx(
-                Transaction(
-                    id = id,
-                    type = type,
-                    amount = amount,
-                    categoryId = categoryId,
-                    walletId = walletId,
-                    note = note,
-                    date = date,
-                    photo = path,
-                    barcode = barcode,
-                    createdAt = createdAt
+        val savedId = try {
+            currentCoroutineContext().ensureActive()
+            // Keep cancellation from confusing a committed row with a failed write during photo cleanup.
+            withContext(NonCancellable) {
+                saveTrx(
+                    Transaction(
+                        id = id,
+                        type = type,
+                        amount = amount,
+                        categoryId = categoryId,
+                        walletId = walletId,
+                        note = note,
+                        date = date,
+                        photo = path,
+                        barcode = barcode,
+                        createdAt = createdAt
+                    ),
+                    receipt,
+                    learning
                 )
-            )
-            if (existing?.photo != null && existing.photo != path) {
-                deletePhotoIfUnused(existing.photo)
             }
-            savedId
         } catch (e: Throwable) {
-            if (newPhoto != null && path != null) PhotoStore.deleteByPath(ctx, path)
+            if (newPhoto != null && path != null) withContext(NonCancellable) { PhotoStore.deleteByPath(ctx, path) }
             throw e
         }
+        if (existing?.photo != null && existing.photo != path) deletePhotoIfUnused(existing.photo)
+        return savedId
     }
 
     suspend fun deleteTrx(t: Transaction) {
@@ -285,8 +367,10 @@ class MyduitRepository(
     suspend fun markSubscriptionPaid(
         subscription: Subscription,
         today: LocalDate = LocalDate.now()
-    ): Long? = db.withTransaction {
-        if (!subscription.active) return@withTransaction null
+    ): Long = db.withTransaction {
+        check(subscription.active && subscriptionDao.get(subscription.id) == subscription) {
+            "Langganan sudah berubah. Periksa jadwal sebelum mencatat pembayaran."
+        }
         val trxId = trxDao.insert(
             Transaction(
                 type = "expense",
@@ -370,13 +454,10 @@ class MyduitRepository(
     }
 
     suspend fun exportCsv(target: Uri) {
-        CsvExporter.export(
-            ctx = ctx,
-            transactions = trxDao.getAll(),
-            categories = catDao.getAll(),
-            wallets = walletDao.getAll(),
-            target = target
-        )
+        val snapshot = db.withTransaction {
+            CsvExporter.Snapshot(trxDao.getAll(), catDao.getAll(), walletDao.getAll(), receiptDao.splits())
+        }
+        CsvExporter.export(ctx, snapshot, target)
     }
 
     // ---- Photo helpers ----

@@ -3,28 +3,35 @@ package com.myduit.app.backup
 import android.content.Context
 import android.net.Uri
 import com.myduit.app.data.Category
+import com.myduit.app.data.ReceiptSplit
 import com.myduit.app.data.Transaction
 import com.myduit.app.data.Wallet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Exports all transactions as a UTF-8 CSV that opens cleanly in Excel/Sheets. */
-object CsvExporter {
+internal object CsvExporter {
+    data class Snapshot(
+        val transactions: List<Transaction>,
+        val categories: List<Category>,
+        val wallets: List<Wallet>,
+        val splits: List<ReceiptSplit>
+    )
+
     suspend fun export(
         ctx: Context,
-        transactions: List<Transaction>,
-        categories: List<Category>,
-        wallets: List<Wallet>,
+        snapshot: Snapshot,
         target: Uri
     ) = withContext(Dispatchers.IO) {
-        val categoryNames = categories.associate { it.id to it.name }
-        val walletNames = wallets.associate { it.id to it.name }
+        val categoryNames = snapshot.categories.associate { it.id to it.name }
+        val walletNames = snapshot.wallets.associate { it.id to it.name }
+        val receiptSplits = snapshot.splits.groupBy(ReceiptSplit::transactionId)
         ctx.contentResolver.openOutputStream(target, "wt").use { out ->
             requireNotNull(out) { "Tidak bisa menulis file CSV" }
             out.bufferedWriter(Charsets.UTF_8).use { writer ->
                 writer.write("\uFEFF")
-                writer.write("id,type,amount,category,wallet,note,date,photo,barcode,created_at\n")
-                transactions.forEach { trx ->
+                writer.write("id,type,amount,category,wallet,note,date,photo,barcode,created_at,category_allocation\n")
+                snapshot.transactions.forEach { trx ->
                     writer.write(
                         listOf(
                             trx.id.toString(),
@@ -36,7 +43,10 @@ object CsvExporter {
                             trx.date,
                             escape(trx.photo ?: ""),
                             escape(trx.barcode ?: ""),
-                            escape(trx.createdAt)
+                            escape(trx.createdAt),
+                            escape(receiptSplits[trx.id].orEmpty().joinToString(" | ") {
+                                "${categoryNames[it.categoryId] ?: it.categoryId}: ${it.amount}"
+                            })
                         ).joinToString(",")
                     )
                     writer.write("\n")

@@ -17,11 +17,12 @@ data class TrxTotals(
 @Dao
 interface TransactionDao {
     @Query(
-        """SELECT * FROM transactions
+        """SELECT t.* FROM transactions t
            WHERE (:month IS NULL OR substr(date,6,2)=:month)
              AND (:year IS NULL OR substr(date,1,4)=:year)
              AND (:type IS NULL OR type=:type)
-             AND (:categoryId IS NULL OR category_id=:categoryId)
+              AND (:categoryId IS NULL OR EXISTS (SELECT 1 FROM category_postings p
+                   WHERE p.transaction_id=t.id AND p.category_id=:categoryId))
              AND (:q IS NULL OR note LIKE '%' || :q || '%')
            ORDER BY date DESC, id DESC"""
     )
@@ -42,6 +43,12 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id=:id LIMIT 1")
     suspend fun get(id: Long): Transaction?
 
+    @Query(
+        """SELECT EXISTS(SELECT 1 FROM transactions WHERE id != :id AND type = :type
+           AND amount = :amount AND date = :date AND wallet_id IS :walletId)"""
+    )
+    suspend fun hasSimilarTransaction(id: Long, type: String, amount: Long, walletId: Long?, date: String): Boolean
+
     @Query("SELECT COUNT(*) FROM transactions WHERE photo=:path")
     suspend fun photoUsage(path: String): Int
 
@@ -59,7 +66,7 @@ interface TransactionDao {
     @Query(
         """SELECT category_id, type,
             COALESCE(SUM(amount),0) AS total
-           FROM transactions
+            FROM category_postings
            WHERE substr(date,1,4)=:year AND (:month IS NULL OR substr(date,6,2)=:month)
            GROUP BY category_id, type"""
     )

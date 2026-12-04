@@ -428,6 +428,9 @@ fun DashboardScreen(
             editing = null,
             hide = hide,
             onDismiss = { showQuickAdd = false },
+            onCheckDuplicate = vm::hasSimilarTransaction,
+            onLoadReceipt = vm::getReceiptDetails,
+            onFindCorrections = vm::findReceiptCorrections,
             onSubmit = { draft ->
                 vm.saveTransaction(
                     id = draft.id,
@@ -440,7 +443,9 @@ fun DashboardScreen(
                     photoPath = draft.photoPath,
                     newPhoto = draft.newPhoto,
                     barcode = draft.barcode,
-                    createdAt = draft.createdAt
+                    createdAt = draft.createdAt,
+                    receipt = draft.receipt,
+                    learning = draft.learning
                 )
             },
             onSubmitTransfer = { draft ->
@@ -671,4 +676,3 @@ private fun WalletsWidget(
         }
     }
 }
-

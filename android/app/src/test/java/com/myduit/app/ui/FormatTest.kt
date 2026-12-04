@@ -2,6 +2,7 @@ package com.myduit.app.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalDate
 
 class FormatTest {
     @Test
@@ -25,5 +26,12 @@ class FormatTest {
         assertEquals("Rp ••••", fmtIDR(50_000, true))
         assertEquals("Rp 50.000", fmtIDR(50_000, false))
         assertEquals("Rp ••••", fmtCompactIDR(50_000, true))
+    }
+
+    @Test fun monthlySavingRoundsUpWithoutOverflow() {
+        val today = LocalDate.of(2026, 1, 15)
+        assertEquals(4L, monthlySavingNeeded(10L, "2026-04-01", today))
+        assertEquals(Long.MAX_VALUE / 2 + 1, monthlySavingNeeded(Long.MAX_VALUE, "2026-03-01", today))
+        assertEquals(0L, monthlySavingNeeded(0L, "2026-03-01", today))
     }
 }

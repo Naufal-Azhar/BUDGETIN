@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CategoryDao {
+    @Query("SELECT * FROM categories WHERE id=:id")
+    suspend fun get(id: Long): Category?
+
     @Query("SELECT * FROM categories ORDER BY type, name")
     fun observeAll(): Flow<List<Category>>
 

@@ -20,7 +20,7 @@ data class BudgetWithSpent(
 interface BudgetDao {
     @Query(
         """SELECT b.id, b.category_id, b.month, b.limit_amount, b.created_at,
-            COALESCE((SELECT SUM(t.amount) FROM transactions t
+            COALESCE((SELECT SUM(t.amount) FROM category_postings t
                       WHERE t.category_id=b.category_id AND t.type='expense'
                         AND substr(t.date,1,7)=b.month),0) AS spent
            FROM budgets b

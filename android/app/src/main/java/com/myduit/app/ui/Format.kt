@@ -99,13 +99,12 @@ fun daysUntil(iso: String): Long = runCatching {
 }.getOrDefault(0L)
 
 /** Saran setoran per bulan agar target selesai sebelum deadline. */
-fun monthlySavingNeeded(remaining: Long, deadlineIso: String): Long {
+fun monthlySavingNeeded(remaining: Long, deadlineIso: String, today: LocalDate = LocalDate.now()): Long {
     if (remaining <= 0) return 0
-    val today = LocalDate.now()
     val deadline = runCatching { LocalDate.parse(deadlineIso) }.getOrDefault(today)
     val months = ChronoUnit.MONTHS.between(
         YearMonth.from(today),
         YearMonth.from(deadline)
     ).coerceAtLeast(1)
-    return (remaining + months - 1) / months
+    return 1 + (remaining - 1) / months
 }

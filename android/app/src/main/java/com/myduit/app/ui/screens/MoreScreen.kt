@@ -142,6 +142,8 @@ fun MoreScreen(
     val snackbar = remember { SnackbarHostState() }
 
     var showAddCategory by remember { mutableStateOf(false) }
+    var confirmCsvExport by remember { mutableStateOf(false) }
+    var confirmClearReceiptCorrections by remember { mutableStateOf(false) }
     var categoryToDelete by remember { mutableStateOf<Category?>(null) }
 
     val createDoc = rememberLauncherForActivityResult(
@@ -232,6 +234,14 @@ fun MoreScreen(
                         onCheckedChange = { value ->
                             scope.launch { vm.setHideNominal(value) }
                         }
+                    )
+                    HorizontalDivider(color = Line)
+                    FinanceNavRow(
+                        icon = Icons.Filled.Delete,
+                        tint = Expense,
+                        title = "Hapus memori koreksi struk",
+                        subtitle = "Tidak menghapus transaksi atau rincian barang",
+                        onClick = { confirmClearReceiptCorrections = true }
                     )
                 }
             }
@@ -408,14 +418,14 @@ fun MoreScreen(
                                 color = Ink
                             )
                             Text(
-                                "Data tetap di perangkatmu",
+                                "Pilih sendiri tempat menyimpan backup",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Muted
                             )
                         }
                     }
                     Spacer(Modifier.height(Space.lg))
-                    LabelValue("Format", "ZIP · database + foto")
+                    LabelValue("Format", "ZIP tidak terenkripsi · database + foto")
                     Spacer(Modifier.height(Space.xs))
                     LabelValue("Kategori", "${categories.size}")
                     Spacer(Modifier.height(Space.lg))
@@ -438,7 +448,7 @@ fun MoreScreen(
                     Spacer(Modifier.height(Space.sm))
                     SecondaryButton(
                         text = "Ekspor transaksi ke CSV",
-                        onClick = { createCsv.launch("myduit-transaksi.csv") },
+                        onClick = { confirmCsvExport = true },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !backup.exporting && !backup.restoring,
                         icon = Icons.Filled.FileDownload
@@ -461,13 +471,43 @@ fun MoreScreen(
                     }
                     Spacer(Modifier.height(Space.md))
                     Text(
-                        "Backup berisi database + foto. Restore akan mengganti seluruh data lokal, jadi buat backup dulu jika perlu.",
+                        "Simpan ZIP di lokasi privat. Restore akan mengganti data lokal, jadi buat backup dulu jika perlu.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted
                     )
                 }
             }
         }
+    }
+
+    if (confirmClearReceiptCorrections) {
+        ConfirmDialog(
+            title = "Hapus memori koreksi struk?",
+            message = "Saran berikutnya kembali memakai aturan dasar. Transaksi tetap utuh. Backup lama masih dapat memuat koreksi.",
+            confirmLabel = "Hapus memori",
+            destructive = true,
+            onDismiss = { confirmClearReceiptCorrections = false },
+            onConfirm = {
+                scope.launch {
+                    runCatching { vm.clearReceiptCorrections() }
+                        .onSuccess { snackbar.showSnackbar("Memori koreksi struk dihapus") }
+                        .onFailure { snackbar.showSnackbar("Memori koreksi tidak berhasil dihapus") }
+                }
+            }
+        )
+    }
+
+    if (confirmCsvExport) {
+        ConfirmDialog(
+            title = "Ekspor CSV tanpa enkripsi?",
+            message = "File berisi catatan transaksi dan nominal. Siapa pun yang mendapat file dapat membacanya.",
+            confirmLabel = "Ekspor CSV",
+            onDismiss = { confirmCsvExport = false },
+            onConfirm = {
+                confirmCsvExport = false
+                createCsv.launch("myduit-transaksi.csv")
+            }
+        )
     }
 
     if (showAddCategory) {
@@ -589,6 +629,9 @@ private fun BackupPreviewDialog(
                 HorizontalDivider(color = Line)
                 Spacer(Modifier.height(Space.md))
                 LabelValue("Transaksi", preview.transactions.toString())
+                if (preview.receipts > 0) {
+                    LabelValue("Struk", "${preview.receipts} · ${preview.receiptItems} barang")
+                }
                 Spacer(Modifier.height(Space.xs))
                 LabelValue("Target", preview.goals.toString())
                 Spacer(Modifier.height(Space.xs))
@@ -622,7 +665,7 @@ private fun BackupPreviewDialog(
                         )
                         Spacer(Modifier.width(Space.sm))
                         Text(
-                            "Restore akan mengganti seluruh data lokal saat ini. Tindakan ini tidak bisa dibatalkan.",
+                            "Backup ini tidak terenkripsi. Lanjutkan hanya jika sumbernya tepercaya. Restore mengganti seluruh data lokal dan tidak bisa dibatalkan.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Ink
                         )

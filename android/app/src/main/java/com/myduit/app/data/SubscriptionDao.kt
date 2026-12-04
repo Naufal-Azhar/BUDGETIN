@@ -12,6 +12,9 @@ interface SubscriptionDao {
     @Query("SELECT * FROM subscriptions ORDER BY active DESC, next_due ASC")
     fun observeAll(): Flow<List<Subscription>>
 
+    @Query("SELECT * FROM subscriptions WHERE id=:id")
+    suspend fun get(id: Long): Subscription?
+
     @Insert
     suspend fun insert(subscription: Subscription): Long
 

@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.myduit.app.AppContainer
+import com.myduit.app.domain.model.ReceiptDetails
+import com.myduit.app.domain.model.ReceiptLearning
 import com.myduit.app.data.Category
 import com.myduit.app.data.CategoryTotal
 import com.myduit.app.data.BudgetWithSpent
@@ -92,6 +94,12 @@ class DashboardViewModel(private val container: AppContainer) : ViewModel() {
         container.nextMonth()
     }
 
+    suspend fun hasSimilarTransaction(id: Long, type: String, amount: Long, walletId: Long?, date: LocalDate) =
+        repo.hasSimilarTransaction(id, type, amount, walletId, date)
+
+    suspend fun getReceiptDetails(id: Long) = repo.getReceiptDetails(id)
+    suspend fun findReceiptCorrections(names: List<String>) = repo.findReceiptCorrections(names)
+
     suspend fun saveTransaction(
         id: Long,
         type: String,
@@ -103,7 +111,9 @@ class DashboardViewModel(private val container: AppContainer) : ViewModel() {
         photoPath: String?,
         newPhoto: Uri?,
         barcode: String? = null,
-        createdAt: String = ""
+        createdAt: String = "",
+        receipt: ReceiptDetails? = null,
+        learning: ReceiptLearning? = null
     ): Long = repo.saveTrxWithPhoto(
         id = id,
         type = type,
@@ -115,7 +125,9 @@ class DashboardViewModel(private val container: AppContainer) : ViewModel() {
         photoPath = photoPath,
         newPhoto = newPhoto,
         barcode = barcode,
-        createdAt = createdAt
+        createdAt = createdAt,
+        receipt = receipt,
+        learning = learning
     )
 
     suspend fun addTransfer(

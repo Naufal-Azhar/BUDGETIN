@@ -17,10 +17,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecurringTemplate::class,
         Subscription::class,
         Goal::class,
-        GoalDeposit::class
+        GoalDeposit::class,
+        ReceiptRecord::class,
+        ReceiptItemRecord::class,
+        ReceiptCorrection::class
     ],
-    version = 2,
-    exportSchema = false
+    version = 5,
+    views = [CategoryPosting::class],
+    exportSchema = true
 )
 abstract class MyduitDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
@@ -31,6 +35,7 @@ abstract class MyduitDatabase : RoomDatabase() {
     abstract fun transferDao(): TransferDao
     abstract fun recurringDao(): RecurringDao
     abstract fun subscriptionDao(): SubscriptionDao
+    abstract fun receiptDao(): ReceiptDao
 
     companion object {
         @Volatile private var INSTANCE: MyduitDatabase? = null
@@ -116,18 +121,60 @@ abstract class MyduitDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE `receipts` (
+                        `transaction_id` INTEGER NOT NULL PRIMARY KEY,
+                        `merchant` TEXT,
+                        FOREIGN KEY(`transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)"""
+                )
+                db.execSQL(
+                    """CREATE TABLE `receipt_items` (
+                        `transaction_id` INTEGER NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `quantity` INTEGER NOT NULL,
+                        `unit_price` INTEGER NOT NULL,
+                        `line_total` INTEGER,
+                        PRIMARY KEY(`transaction_id`, `position`),
+                        FOREIGN KEY(`transaction_id`) REFERENCES `receipts`(`transaction_id`) ON UPDATE NO ACTION ON DELETE CASCADE)"""
+                )
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE `receipt_corrections` (
+                       `product_key` TEXT NOT NULL PRIMARY KEY, `corrected_name` TEXT, `category_id` INTEGER,
+                       FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL)"""
+                )
+                db.execSQL("CREATE INDEX `index_receipt_corrections_category_id` ON `receipt_corrections` (`category_id`)")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `receipt_items` ADD COLUMN `category_id` INTEGER REFERENCES `categories`(`id`) ON DELETE RESTRICT")
+                db.execSQL("ALTER TABLE `receipt_items` ADD COLUMN `allocated_amount` INTEGER")
+                db.execSQL("CREATE INDEX `index_receipt_items_category_id` ON `receipt_items` (`category_id`)")
+                db.execSQL("CREATE VIEW `category_postings` AS ${CATEGORY_POSTINGS_SQL.trim()}")
+            }
+        }
+
         fun get(ctx: Context): MyduitDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: build(ctx).also { INSTANCE = it }
             }
 
-        private fun build(ctx: Context): MyduitDatabase {
+        internal fun build(ctx: Context, name: String = "money.db"): MyduitDatabase {
             return Room.databaseBuilder(
                 ctx.applicationContext,
                 MyduitDatabase::class.java,
-                "money.db"
+                name
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(object : Callback() {
                     // onOpen also runs after a schema migration, unlike onCreate.
                     override fun onOpen(db: SupportSQLiteDatabase) {

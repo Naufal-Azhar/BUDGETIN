@@ -1,7 +1,12 @@
 package com.myduit.app.backup
 
 import android.database.sqlite.SQLiteDatabase
+import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.myduit.app.domain.model.MAX_RECEIPT_ITEMS
+import com.myduit.app.domain.model.ReceiptDetails
+import com.myduit.app.domain.model.ReceiptItem
+import com.myduit.app.intelligence.classifier.ReceiptClassifier
 
 /**
  * Copies tables from a backup / legacy SQLite into the Room database.
@@ -11,14 +16,104 @@ internal object DataCopier {
 
     fun copyAll(src: SQLiteDatabase, dst: SupportSQLiteDatabase, photoPath: (String) -> String) {
         copyCategories(src, dst)
+        copyCorrections(src, dst)
         copyWallets(src, dst)
         copyTransactions(src, dst, photoPath)
+        copyReceipts(src, dst)
         copyTransfers(src, dst)
         copyBudgets(src, dst)
         copyRecurring(src, dst)
         copySubscriptions(src, dst)
         copyGoals(src, dst, photoPath)
         copyDeposits(src, dst)
+    }
+
+    private fun copyCorrections(src: SQLiteDatabase, dst: SupportSQLiteDatabase) {
+        if (!hasTable(src, "receipt_corrections")) return
+        src.rawQuery(
+            """SELECT r.product_key, r.corrected_name, r.category_id, c.type
+               FROM receipt_corrections r LEFT JOIN categories c ON c.id = r.category_id""", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val key = c.getString(0)
+                val name = nullable(c, 1)
+                require(key != null && ReceiptClassifier.productKey(key) == key)
+                require(name == null || (name.isNotBlank() && name.length <= 150))
+                require(c.isNull(2) || (c.getType(2) == Cursor.FIELD_TYPE_INTEGER && c.getString(3) == "expense")) {
+                    "Kategori koreksi backup tidak valid"
+                }
+                dst.execSQL("INSERT INTO receipt_corrections (product_key, corrected_name, category_id) VALUES (?, ?, ?)",
+                    arrayOf<Any?>(key, name, if (c.isNull(2)) null else c.getLong(2)))
+            }
+        }
+    }
+
+    private fun copyReceipts(src: SQLiteDatabase, dst: SupportSQLiteDatabase) {
+        if (!hasTable(src, "receipts")) return
+        src.rawQuery("SELECT transaction_id, merchant FROM receipts", null).use { c ->
+            while (c.moveToNext()) {
+                val merchant = nullable(c, 1)
+                ReceiptDetails(merchant, emptyList()).validate()
+                dst.execSQL("INSERT INTO receipts (transaction_id, merchant) VALUES (?, ?)",
+                    arrayOf<Any?>(c.getLong(0), merchant))
+            }
+        }
+        val allocationColumns = if (src.version >= 5) "category_id, allocated_amount" else "NULL, NULL"
+        src.rawQuery(
+            """SELECT transaction_id, position, name, quantity, unit_price, line_total, $allocationColumns
+               FROM receipt_items ORDER BY transaction_id, position""",
+            null
+        ).use { c ->
+            var previousId: Long? = null
+            var position = 0
+            while (c.moveToNext()) {
+                require((0..4).all { it == 2 || c.getType(it) == Cursor.FIELD_TYPE_INTEGER } &&
+                    !c.isNull(2) && (c.isNull(5) || c.getType(5) == Cursor.FIELD_TYPE_INTEGER)) {
+                    "Format rincian barang backup tidak valid"
+                }
+                val id = c.getLong(0)
+                if (previousId != id) {
+                    previousId = id
+                    position = 0
+                }
+                require(c.getLong(1) == position.toLong() && position < MAX_RECEIPT_ITEMS) {
+                    "Urutan atau jumlah barang backup tidak valid"
+                }
+                val item = ReceiptItem(c.getString(2), c.getLong(3), c.getLong(4), if (c.isNull(5)) null else c.getLong(5))
+                item.validate(position)
+                fun optionalInteger(column: Int): Long? {
+                    if (c.isNull(column)) return null
+                    require(c.getType(column) == Cursor.FIELD_TYPE_INTEGER) { "Format alokasi backup tidak valid" }
+                    return c.getLong(column)
+                }
+                val categoryId = optionalInteger(6)
+                val allocated = optionalInteger(7)
+                require(allocated == null || (allocated >= 0 && categoryId != null && item.lineTotal != null)) {
+                    "Alokasi barang backup tidak valid"
+                }
+                dst.execSQL(
+                    """INSERT INTO receipt_items
+                       (transaction_id, position, name, quantity, unit_price, line_total, category_id, allocated_amount)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    arrayOf<Any?>(id, position++, item.name, item.quantity, item.unitPrice, item.lineTotal, categoryId, allocated)
+                )
+            }
+        }
+        if (src.version >= 5) {
+            dst.query("""SELECT 1 FROM receipt_items i JOIN categories c ON c.id=i.category_id
+                WHERE c.type != 'expense' LIMIT 1""").use {
+                require(!it.moveToFirst()) { "Kategori barang backup bukan kategori pengeluaran" }
+            }
+            dst.query("""SELECT 1 FROM receipt_items i JOIN transactions t ON t.id=i.transaction_id
+                GROUP BY i.transaction_id
+                HAVING COUNT(i.allocated_amount) > 0 AND
+                    (COUNT(i.allocated_amount) != COUNT(*) OR COUNT(i.line_total) != COUNT(*) OR
+                     SUM(i.line_total) <= 0 OR
+                     t.type != 'expense' OR SUM(i.allocated_amount) != t.amount)
+                LIMIT 1""").use {
+                require(!it.moveToFirst()) { "Jumlah alokasi backup tidak cocok dengan nominal transaksi" }
+            }
+        }
     }
 
     private fun copyCategories(src: SQLiteDatabase, dst: SupportSQLiteDatabase) {
@@ -229,6 +324,6 @@ internal object DataCopier {
         return columns
     }
 
-    private fun nullable(c: android.database.Cursor, i: Int): Any? =
+    private fun nullable(c: Cursor, i: Int): String? =
         if (c.isNull(i)) null else c.getString(i)
 }

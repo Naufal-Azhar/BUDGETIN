@@ -42,6 +42,7 @@ class MoreViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun addCategory(name: String, type: String) = repo.addCategory(name, type)
     suspend fun deleteCategory(c: Category) = repo.deleteCategory(c)
     suspend fun setHideNominal(value: Boolean) = settings.setHideNominal(value)
+    suspend fun clearReceiptCorrections() = repo.clearReceiptCorrections()
 
     suspend fun exportCsv(target: Uri) = repo.exportCsv(target)
 
