@@ -158,6 +158,31 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+private val ComfortColors = lightColorScheme(
+    primary = ComfortTokens.Primary,
+    onPrimary = ComfortTokens.OnPrimary,
+    primaryContainer = ComfortTokens.PrimaryContainer,
+    onPrimaryContainer = ComfortTokens.PrimaryText,
+    secondary = ComfortTokens.ProgressIndicator,
+    onSecondary = ComfortTokens.OnPrimary,
+    secondaryContainer = ComfortTokens.PrimaryContainer,
+    onSecondaryContainer = ComfortTokens.PrimaryText,
+    tertiary = ComfortTokens.Income,
+    onTertiary = ComfortTokens.OnPrimary,
+    background = ComfortTokens.Background,
+    onBackground = ComfortTokens.PrimaryText,
+    surface = ComfortTokens.Surface,
+    onSurface = ComfortTokens.PrimaryText,
+    surfaceVariant = ComfortTokens.ProgressTrack,
+    onSurfaceVariant = ComfortTokens.SecondaryText,
+    outline = ComfortTokens.Border,
+    outlineVariant = ComfortTokens.Border,
+    error = ComfortTokens.Expense,
+    onError = ComfortTokens.OnPrimary
+)
+
+private val SoftLightColors = LightColors
+
 private val AppTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -259,9 +284,40 @@ private val AppTypography = Typography(
     )
 )
 
+private val ElderlyTypography = AppTypography.copy(
+    bodyLarge = AppTypography.bodyLarge.copy(fontSize = 20.sp, lineHeight = 30.sp),
+    bodyMedium = AppTypography.bodyMedium.copy(fontSize = 18.sp, lineHeight = 28.sp),
+    bodySmall = AppTypography.bodySmall.copy(fontSize = 17.sp, lineHeight = 25.sp),
+    titleSmall = AppTypography.titleSmall.copy(fontSize = 18.sp, lineHeight = 26.sp),
+    labelLarge = AppTypography.labelLarge.copy(fontSize = 18.sp, lineHeight = 24.sp),
+    labelMedium = AppTypography.labelMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
+    labelSmall = AppTypography.labelSmall.copy(fontSize = 15.sp, lineHeight = 21.sp)
+)
+
 @Composable
 fun MyduitTheme(container: AppContainer, content: @Composable () -> Unit) {
-    val dark by container.dark.collectAsStateWithLifecycle()
+    val legacyDark by container.dark.collectAsStateWithLifecycle()
+    val mode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = null)
+    val legacyChoice by container.settings.hasLegacyThemeChoice.collectAsStateWithLifecycle(initialValue = false)
+    val elderly by container.settings.elderMode.collectAsStateWithLifecycle(initialValue = false)
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    // Instalasi baru = Comfort; pengguna lama tanpa pilihan baru tetap memakai tema lamanya.
+    val resolved = when {
+        mode != null -> runCatching { ThemeMode.valueOf(mode!!) }.getOrDefault(ThemeMode.COMFORT)
+        legacyChoice -> if (legacyDark) ThemeMode.SOFT_DARK else ThemeMode.SOFT_LIGHT
+        else -> ThemeMode.COMFORT
+    }
+    val dark = when (resolved) {
+        ThemeMode.COMFORT, ThemeMode.SOFT_LIGHT -> false
+        ThemeMode.SOFT_DARK -> true
+        // Palet original mengikuti sistem, seperti perilaku lama saat pengguna belum memilih tema.
+        ThemeMode.ORIGINAL, ThemeMode.SYSTEM -> systemDark
+    }
+    val colors = when (resolved) {
+        ThemeMode.COMFORT -> ComfortColors
+        ThemeMode.SOFT_DARK -> DarkColors
+        else -> if (dark) DarkColors else LightColors
+    }
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -273,8 +329,8 @@ fun MyduitTheme(container: AppContainer, content: @Composable () -> Unit) {
         }
     }
     MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
-        typography = AppTypography,
+        colorScheme = colors,
+        typography = if (elderly) ElderlyTypography else AppTypography,
         shapes = AppShapes,
         content = content
     )

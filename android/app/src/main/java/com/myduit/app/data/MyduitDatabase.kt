@@ -20,9 +20,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GoalDeposit::class,
         ReceiptRecord::class,
         ReceiptItemRecord::class,
-        ReceiptCorrection::class
+        ReceiptCorrection::class,
+        Debt::class,
+        DebtPayment::class
     ],
-    version = 5,
+    version = 6,
     views = [CategoryPosting::class],
     exportSchema = true
 )
@@ -36,6 +38,7 @@ abstract class MyduitDatabase : RoomDatabase() {
     abstract fun recurringDao(): RecurringDao
     abstract fun subscriptionDao(): SubscriptionDao
     abstract fun receiptDao(): ReceiptDao
+    abstract fun debtDao(): DebtDao
 
     companion object {
         @Volatile private var INSTANCE: MyduitDatabase? = null
@@ -163,6 +166,46 @@ abstract class MyduitDatabase : RoomDatabase() {
             }
         }
 
+        /** v5 -> v6: debt bookkeeping. Principal cash moves are excluded from operating reports. */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP VIEW IF EXISTS `category_postings`")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `flow_kind` TEXT NOT NULL DEFAULT 'operating'")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `debt_payment_id` INTEGER")
+                db.execSQL("CREATE INDEX `index_transactions_debt_payment_id` ON `transactions` (`debt_payment_id`)")
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `debts` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `counterparty` TEXT NOT NULL,
+                        `principal` INTEGER NOT NULL,
+                        `date` TEXT NOT NULL,
+                        `due_date` TEXT,
+                        `note` TEXT NOT NULL,
+                        `wallet_id` INTEGER,
+                        `cash_moved` INTEGER NOT NULL,
+                        `created_at` TEXT NOT NULL,
+                        FOREIGN KEY(`wallet_id`) REFERENCES `wallets`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL)"""
+                )
+                db.execSQL("CREATE INDEX `index_debts_wallet_id` ON `debts` (`wallet_id`)")
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `debt_payments` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `debt_id` INTEGER NOT NULL,
+                        `amount` INTEGER NOT NULL,
+                        `interest` INTEGER NOT NULL,
+                        `fee` INTEGER NOT NULL,
+                        `date` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `voided` INTEGER NOT NULL,
+                        `created_at` TEXT NOT NULL,
+                        FOREIGN KEY(`debt_id`) REFERENCES `debts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)"""
+                )
+                db.execSQL("CREATE INDEX `index_debt_payments_debt_id` ON `debt_payments` (`debt_id`)")
+                db.execSQL("CREATE VIEW `category_postings` AS ${CATEGORY_POSTINGS_SQL.trim()}")
+            }
+        }
+
         fun get(ctx: Context): MyduitDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: build(ctx).also { INSTANCE = it }
@@ -174,7 +217,7 @@ abstract class MyduitDatabase : RoomDatabase() {
                 MyduitDatabase::class.java,
                 name
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .addCallback(object : Callback() {
                     // onOpen also runs after a schema migration, unlike onCreate.
                     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -183,6 +226,11 @@ abstract class MyduitDatabase : RoomDatabase() {
                     }
                 })
                 .build()
+        }
+
+        /** Dipakai setelah reset eksplisit oleh pengguna untuk membuat ulang kategori/dompet awal. */
+        internal fun seedIfEmptyFor(db: MyduitDatabase) {
+            seedIfEmpty(db.openHelper.writableDatabase)
         }
 
         private val DEFAULTS = listOf(

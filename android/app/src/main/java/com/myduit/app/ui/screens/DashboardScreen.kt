@@ -21,17 +21,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,6 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.myduit.app.AppContainer
 import com.myduit.app.data.BudgetWithSpent
 import com.myduit.app.data.DashboardWidget
+import com.myduit.app.data.DebtWithProgress
 import com.myduit.app.data.TrxTotals
 import com.myduit.app.data.WalletWithBalance
 import com.myduit.app.ui.Accent
@@ -76,6 +79,7 @@ import com.myduit.app.ui.PillShape
 import com.myduit.app.ui.Space
 import com.myduit.app.ui.SurfaceSoft
 import com.myduit.app.ui.components.CashFlowDonutChart
+import com.myduit.app.ui.components.CalculatorSheet
 import com.myduit.app.ui.components.CategoryProgressList
 import com.myduit.app.ui.components.EmptyState
 import com.myduit.app.ui.components.GoalCard
@@ -104,7 +108,8 @@ fun DashboardScreen(
     onOpenWallets: () -> Unit,
     onOpenBudgets: () -> Unit,
     onOpenInsights: () -> Unit,
-    onOpenMore: () -> Unit
+    onOpenMore: () -> Unit,
+    onOpenDebts: () -> Unit
 ) {
     val vm: DashboardViewModel = viewModel(factory = vmFactory(container))
     val period by vm.period.collectAsStateWithLifecycle()
@@ -116,6 +121,7 @@ fun DashboardScreen(
     val wallets by vm.wallets.collectAsStateWithLifecycle()
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val goals by vm.goals.collectAsStateWithLifecycle()
+    val debts by vm.debts.collectAsStateWithLifecycle()
     val hide by vm.hideNominal.collectAsStateWithLifecycle()
     val dark by container.dark.collectAsStateWithLifecycle()
     val widgetOrder by vm.dashboardOrder.collectAsStateWithLifecycle()
@@ -123,6 +129,7 @@ fun DashboardScreen(
     val visibleWidgets = widgetOrder.filterNot { it in widgetHidden }
 
     var showQuickAdd by remember { mutableStateOf(false) }
+    var showCalculator by remember { mutableStateOf(false) }
     var showMonthPicker by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -194,6 +201,13 @@ fun DashboardScreen(
                                 color = Muted
                             )
                         }
+                        IconButton(onClick = { showCalculator = true }) {
+                            Icon(
+                                Icons.Filled.Calculate,
+                                contentDescription = "Buka kalkulator",
+                                tint = Muted
+                            )
+                        }
                         IconButton(onClick = { container.toggleDark() }) {
                             Icon(
                                 if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
@@ -247,14 +261,14 @@ fun DashboardScreen(
                             MetricCard(
                                 label = "Masuk",
                                 value = fmtCompactIDR(totals.income, hide),
-                                icon = Icons.Filled.TrendingUp,
+                                icon = Icons.AutoMirrored.Filled.TrendingUp,
                                 tint = Income,
                                 modifier = Modifier.weight(1f)
                             )
                             MetricCard(
                                 label = "Keluar",
                                 value = fmtCompactIDR(totals.expense, hide),
-                                icon = Icons.Filled.TrendingDown,
+                                icon = Icons.AutoMirrored.Filled.TrendingDown,
                                 tint = Expense,
                                 modifier = Modifier.weight(1f)
                             )
@@ -360,6 +374,14 @@ fun DashboardScreen(
                         }
                     }
 
+                    DashboardWidget.DEBTS -> item("debts-widget") {
+                        DebtSummaryWidget(
+                            debts = debts,
+                            hide = hide,
+                            onOpenDebts = onOpenDebts
+                        )
+                    }
+
                     DashboardWidget.RECENT -> item("recent") {
                         Column {
                             SectionHeader(
@@ -371,7 +393,7 @@ fun DashboardScreen(
                             if (recent.isEmpty()) {
                                 MyduitCard {
                                     EmptyState(
-                                        icon = Icons.Filled.ReceiptLong,
+                                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
                                         title = "Belum ada transaksi",
                                         subtitle = "Catat pengeluaran pertamamu untuk memulai.",
                                         actionLabel = "Tambah transaksi",
@@ -427,6 +449,7 @@ fun DashboardScreen(
             wallets = wallets,
             editing = null,
             hide = hide,
+            settings = container.settings,
             onDismiss = { showQuickAdd = false },
             onCheckDuplicate = vm::hasSimilarTransaction,
             onLoadReceipt = vm::getReceiptDetails,
@@ -462,8 +485,14 @@ fun DashboardScreen(
             }
         )
     }
-}
 
+    if (showCalculator) {
+        CalculatorSheet(
+            settings = container.settings,
+            onDismiss = { showCalculator = false }
+        )
+    }
+}
 @Composable
 private fun BalanceHeroCard(
     totalBalance: Long,
@@ -633,6 +662,55 @@ private fun BudgetWidget(
                     style = MaterialTheme.typography.labelSmall,
                     color = color
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebtSummaryWidget(
+    debts: List<DebtWithProgress>,
+    hide: Boolean,
+    onOpenDebts: () -> Unit
+) {
+    val payable = debts.filter { it.kind == "payable" }
+        .sumOf { (it.principal - it.paid).coerceAtLeast(0) }
+    val receivable = debts.filter { it.kind == "receivable" }
+        .sumOf { (it.principal - it.paid).coerceAtLeast(0) }
+    val dueSoon = debts.count { debt ->
+        val remaining = debt.principal - debt.paid
+        val date = debt.dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        remaining > 0 && date != null && !date.isBefore(LocalDate.now()) &&
+            java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), date) <= 3
+    }
+    Column {
+        SectionHeader(
+            title = "Hutang & piutang",
+            subtitle = if (dueSoon > 0) "$dueSoon mendekati jatuh tempo" else "Sisa kewajiban dan tagihan",
+            actionLabel = if (debts.isEmpty()) null else "Kelola",
+            onAction = if (debts.isEmpty()) null else onOpenDebts
+        )
+        Spacer(Modifier.height(Space.md))
+        MyduitCard {
+            if (debts.isEmpty()) {
+                EmptyState(
+                    icon = Icons.Filled.Payments,
+                    title = "Belum ada catatan",
+                    subtitle = "Catat hutang atau piutang agar sisa kewajiban terpantau.",
+                    actionLabel = "Tambah catatan",
+                    onAction = onOpenDebts
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Hutang", style = MaterialTheme.typography.bodySmall, color = Muted)
+                        Text(fmtIDR(payable, hide), style = MaterialTheme.typography.titleLarge, color = Expense)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Piutang", style = MaterialTheme.typography.bodySmall, color = Muted)
+                        Text(fmtIDR(receivable, hide), style = MaterialTheme.typography.titleLarge, color = Income)
+                    }
+                }
             }
         }
     }

@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +43,7 @@ import com.myduit.app.ui.Muted
 import com.myduit.app.ui.Space
 import com.myduit.app.ui.screens.BudgetScreen
 import com.myduit.app.ui.screens.DashboardScreen
+import com.myduit.app.ui.screens.DebtsScreen
 import com.myduit.app.ui.screens.GoalsScreen
 import com.myduit.app.ui.screens.InsightsScreen
 import com.myduit.app.ui.screens.MoreScreen
@@ -61,6 +62,7 @@ sealed class Dest(val route: String) {
     data object Insights : Dest("insights")
     data object Recurring : Dest("recurring")
     data object Subscriptions : Dest("subscriptions")
+    data object Debts : Dest("debts")
 }
 
 private data class TabItem(val dest: Dest, val label: String, val icon: ImageVector)
@@ -70,7 +72,7 @@ fun MyduitNavHost(container: AppContainer) {
     val nav = rememberNavController()
     val tabs = listOf(
         TabItem(Dest.Dashboard, "Beranda", Icons.Filled.Home),
-        TabItem(Dest.Transactions, "Transaksi", Icons.Filled.ReceiptLong),
+        TabItem(Dest.Transactions, "Transaksi", Icons.AutoMirrored.Filled.ReceiptLong),
         TabItem(Dest.Goals, "Target", Icons.Filled.Savings),
         TabItem(Dest.More, "Lainnya", Icons.Filled.MoreHoriz)
     )
@@ -142,7 +144,8 @@ fun MyduitNavHost(container: AppContainer) {
                     onOpenWallets = { nav.navigate(Dest.Wallets.route) },
                     onOpenBudgets = { nav.navigate(Dest.Budgets.route) },
                     onOpenInsights = { nav.navigate(Dest.Insights.route) },
-                    onOpenMore = { openTab(Dest.More) }
+                    onOpenMore = { openTab(Dest.More) },
+                    onOpenDebts = { nav.navigate(Dest.Debts.route) }
                 )
             }
             composable(Dest.Transactions.route) { TransactionsScreen(container) }
@@ -154,7 +157,8 @@ fun MyduitNavHost(container: AppContainer) {
                     onOpenBudgets = { nav.navigate(Dest.Budgets.route) },
                     onOpenInsights = { nav.navigate(Dest.Insights.route) },
                     onOpenRecurring = { nav.navigate(Dest.Recurring.route) },
-                    onOpenSubscriptions = { nav.navigate(Dest.Subscriptions.route) }
+                    onOpenSubscriptions = { nav.navigate(Dest.Subscriptions.route) },
+                    onOpenDebts = { nav.navigate(Dest.Debts.route) }
                 )
             }
             composable(Dest.Budgets.route) {
@@ -171,6 +175,9 @@ fun MyduitNavHost(container: AppContainer) {
             }
             composable(Dest.Subscriptions.route) {
                 SubscriptionsScreen(container, onBack = { nav.popBackStack() })
+            }
+            composable(Dest.Debts.route) {
+                DebtsScreen(container, onBack = { nav.popBackStack() })
             }
         }
     }

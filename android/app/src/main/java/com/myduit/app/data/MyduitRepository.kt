@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.room.withTransaction
 import com.myduit.app.backup.BackupManager
 import com.myduit.app.backup.CsvExporter
+import com.myduit.app.core.security.BackupCrypto
 import com.myduit.app.domain.model.ReceiptDetails
 import com.myduit.app.domain.model.ReceiptItem
 import com.myduit.app.domain.model.ReceiptLearning
@@ -14,8 +15,11 @@ import com.myduit.app.intelligence.classifier.ReceiptClassifier
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -36,6 +40,7 @@ class MyduitRepository(
     private val recurringDao = db.recurringDao()
     private val subscriptionDao = db.subscriptionDao()
     private val receiptDao = db.receiptDao()
+    private val debtDao = db.debtDao()
 
     // ---- Categories ----
     fun observeCategories(): Flow<List<Category>> = catDao.observeAll()
@@ -96,6 +101,24 @@ class MyduitRepository(
     }
 
     suspend fun clearReceiptCorrections(): Int = receiptDao.clearCorrections()
+
+    /**
+     * Hapus seluruh data keuangan + foto. Pengaturan, PIN, dan tema tetap.
+     * Dipakai hanya lewat konfirmasi eksplisit di layar Privasi.
+     */
+    suspend fun clearAllFinancialData() = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            listOf(
+                "receipt_items", "receipts", "receipt_corrections", "debt_payments", "debts",
+                "subscriptions", "recurring_templates", "transfers", "budgets",
+                "goal_deposits", "goals", "transactions", "wallets", "categories"
+            ).forEach { db.openHelper.writableDatabase.execSQL("DELETE FROM $it") }
+            db.openHelper.writableDatabase.execSQL("DELETE FROM sqlite_sequence")
+        }
+        val uploads = File(ctx.filesDir, "uploads")
+        uploads.listFiles()?.forEach { it.delete() }
+        MyduitDatabase.seedIfEmptyFor(db)
+    }
 
     suspend fun saveTrx(
         t: Transaction,
@@ -242,7 +265,8 @@ class MyduitRepository(
         val used = walletDao.transactionCount(wallet.id) +
             walletDao.transferCount(wallet.id) +
             walletDao.recurringCount(wallet.id) +
-            walletDao.subscriptionCount(wallet.id)
+            walletDao.subscriptionCount(wallet.id) +
+            debtDao.walletUse(wallet.id)
         if (used > 0) throw IllegalStateException("Dompet masih dipakai transaksi atau fitur lain")
         if (walletDao.count() <= 1) throw IllegalStateException("Minimal satu dompet harus ada")
         walletDao.delete(wallet)
@@ -392,6 +416,143 @@ class MyduitRepository(
         trxId
     }
 
+    // ---- Debts & receivables ----
+    fun observeDebts(): Flow<List<DebtWithProgress>> = debtDao.observeAll()
+
+    fun observeDebtPayments(debtId: Long): Flow<List<DebtPayment>> = debtDao.observePayments(debtId)
+
+    suspend fun addDebt(debt: Debt, moveCash: Boolean): Long = db.withTransaction {
+        validateDebt(debt)
+        require(!moveCash || debt.walletId != null) { "Pilih dompet untuk mencatat perpindahan saldo" }
+        val id = debtDao.insert(debt.copy(cashMoved = moveCash, createdAt = nowIso()))
+        if (moveCash) {
+            val type = if (debt.kind == "payable") "income" else "expense"
+            trxDao.insert(
+                Transaction(
+                    type = type,
+                    amount = debt.principal,
+                    categoryId = fallbackCategory(type).id,
+                    walletId = debt.walletId,
+                    note = if (debt.kind == "payable") "Pinjaman dari ${debt.counterparty}"
+                    else "Pinjaman untuk ${debt.counterparty}",
+                    date = debt.date,
+                    flowKind = if (debt.kind == "payable") FLOW_DEBT_PRINCIPAL else FLOW_RECEIVABLE_PRINCIPAL,
+                    createdAt = nowIso()
+                )
+            )
+        }
+        id
+    }
+
+    suspend fun addDebtPayment(
+        debtId: Long,
+        principal: Long,
+        interest: Long,
+        fee: Long,
+        date: String,
+        note: String
+    ): Long = db.withTransaction {
+        val debt = requireNotNull(debtDao.get(debtId)) { "Hutang/piutang tidak ditemukan" }
+        require(principal >= 0 && interest >= 0 && fee >= 0) { "Nominal tidak boleh negatif" }
+        val total = listOf(principal, interest, fee)
+            .fold(java.math.BigInteger.ZERO) { sum, v -> sum + v.toBigInteger() }
+        require(total.signum() > 0) { "Nominal pembayaran harus lebih dari nol" }
+        require(total <= java.math.BigInteger.valueOf(Long.MAX_VALUE)) { "Nominal terlalu besar" }
+        requireIsoDate(date, "Tanggal pembayaran")
+        require(note.length <= 300) { "Catatan maksimal 300 karakter" }
+        val remaining = debt.principal - debtDao.paid(debtId)
+        require(principal <= remaining) { "Pokok melebihi sisa kewajiban" }
+        val paymentId = debtDao.insertPayment(
+            DebtPayment(
+                debtId = debtId,
+                amount = principal,
+                interest = interest,
+                fee = fee,
+                date = date,
+                note = note.trim(),
+                createdAt = nowIso()
+            )
+        )
+        if (debt.walletId != null) {
+            val type = if (debt.kind == "payable") "expense" else "income"
+            val principalFlow = if (debt.kind == "payable") FLOW_DEBT_PRINCIPAL else FLOW_RECEIVABLE_PRINCIPAL
+            if (principal > 0) {
+                trxDao.insert(
+                    Transaction(
+                        type = type,
+                        amount = principal,
+                        categoryId = fallbackCategory(type).id,
+                        walletId = debt.walletId,
+                        note = if (debt.kind == "payable") "Pembayaran pokok ke ${debt.counterparty}"
+                        else "Penerimaan pokok dari ${debt.counterparty}",
+                        date = date,
+                        flowKind = principalFlow,
+                        debtPaymentId = paymentId,
+                        createdAt = nowIso()
+                    )
+                )
+            }
+            val extra = interest + fee
+            if (extra > 0) {
+                trxDao.insert(
+                    Transaction(
+                        type = type,
+                        amount = extra,
+                        categoryId = fallbackCategory(type).id,
+                        walletId = debt.walletId,
+                        note = if (debt.kind == "payable") "Bunga & biaya hutang ${debt.counterparty}"
+                        else "Bunga & biaya piutang ${debt.counterparty}",
+                        date = date,
+                        flowKind = FLOW_OPERATING,
+                        debtPaymentId = paymentId,
+                        createdAt = nowIso()
+                    )
+                )
+            }
+        }
+        paymentId
+    }
+
+    suspend fun voidDebtPayment(payment: DebtPayment) = db.withTransaction {
+        require(!payment.voided) { "Pembayaran sudah dibatalkan" }
+        require(debtDao.voidPayment(payment.id) == 1) { "Pembayaran tidak ditemukan" }
+        trxDao.deleteByDebtPayment(payment.id)
+    }
+
+    suspend fun deleteDebt(debt: Debt) = deleteDebt(debt.id, debt.cashMoved)
+
+    /** Edit metadata catatan; nominal pokok dan dompet tidak diubah agar audit kas tetap valid. */
+    suspend fun updateDebtDetails(debt: Debt) {
+        require(debt.counterparty.isNotBlank() && debt.counterparty.length <= 100) { "Nama pihak wajib diisi" }
+        debt.dueDate?.takeIf { it.isNotBlank() }?.let { requireIsoDate(it, "Jatuh tempo") }
+        require(debt.note.length <= 300) { "Catatan maksimal 300 karakter" }
+        require(db.debtDao().updateDetails(debt.id, debt.counterparty.trim(), debt.dueDate, debt.note.trim()) == 1) {
+            "Hutang/piutang tidak ditemukan"
+        }
+    }
+
+    suspend fun deleteDebt(debtId: Long, cashMoved: Boolean) = db.withTransaction {
+        require(!cashMoved) {
+            "Hutang/piutang yang sudah memindahkan saldo tidak bisa dihapus. Biarkan sebagai riwayat."
+        }
+        require(debtDao.activePaymentCount(debtId) == 0) { "Batalkan pembayaran terlebih dahulu" }
+        debtDao.delete(debtId)
+    }
+
+    private fun validateDebt(debt: Debt) {
+        require(debt.kind == "payable" || debt.kind == "receivable") { "Jenis tidak valid" }
+        require(debt.counterparty.isNotBlank() && debt.counterparty.length <= 100) { "Nama pihak wajib diisi" }
+        require(debt.principal > 0) { "Nominal awal harus > 0" }
+        requireIsoDate(debt.date, "Tanggal pinjaman")
+        debt.dueDate?.takeIf { it.isNotBlank() }?.let { requireIsoDate(it, "Jatuh tempo") }
+        require(debt.note.length <= 300) { "Catatan maksimal 300 karakter" }
+    }
+
+    private suspend fun fallbackCategory(type: String): Category =
+        catDao.getAll().firstOrNull { it.name == "Lain-lain" && it.type == type }
+            ?: catDao.getAll().firstOrNull { it.type == type }
+            ?: throw IllegalStateException("Kategori $type tidak tersedia")
+
     // ---- Goals ----
     fun observeGoals(): Flow<List<GoalWithProgress>> = goalDao.observeAll()
     fun observeDeposits(goalId: Long): Flow<List<GoalDeposit>> = goalDao.observeDeposits(goalId)
@@ -453,6 +614,43 @@ class MyduitRepository(
         BackupManager.importFrom(ctx, db, zip)
     }
 
+    /** Buat ZIP di cache, enkripsi AES-GCM, lalu salin ke URI tujuan. */
+    suspend fun exportEncryptedBackup(target: Uri, passphrase: CharArray) = withContext(Dispatchers.IO) {
+        val tmpZip = File.createTempFile("myduit_enc_", ".zip", ctx.cacheDir)
+        val tmpEnc = File.createTempFile("myduit_enc_", ".bin", ctx.cacheDir)
+        try {
+            BackupManager.exportTo(ctx, db, Uri.fromFile(tmpZip))
+            require(tmpZip.length() <= MAX_BACKUP_BYTES) { "Backup terlalu besar untuk dienkripsi di perangkat ini" }
+            val encrypted = BackupCrypto.encrypt(tmpZip.readBytes(), passphrase)
+            tmpEnc.writeBytes(encrypted)
+            ctx.contentResolver.openOutputStream(target, "wt").use { os ->
+                requireNotNull(os) { "Tidak bisa menulis backup terenkripsi" }
+                tmpEnc.inputStream().use { it.copyTo(os) }
+            }
+        } finally {
+            tmpZip.delete()
+            tmpEnc.delete()
+        }
+    }
+
+    /** Dekripsi berkas lalu restore; passphrase salah tidak menyentuh data hidup. */
+    suspend fun restoreEncryptedBackup(source: Uri, passphrase: CharArray) {
+        val zip = withContext(Dispatchers.IO) {
+            val encrypted = ctx.contentResolver.openInputStream(source).use { input ->
+                requireNotNull(input) { "Tidak bisa membaca berkas backup" }
+                    .readBytesLimited(MAX_BACKUP_BYTES)
+            }
+            BackupCrypto.decrypt(encrypted, passphrase)
+        }
+        val tmp = File.createTempFile("myduit_dec_", ".zip", ctx.cacheDir)
+        try {
+            tmp.writeBytes(zip)
+            BackupManager.importFrom(ctx, db, Uri.fromFile(tmp))
+        } finally {
+            tmp.delete()
+        }
+    }
+
     suspend fun exportCsv(target: Uri) {
         val snapshot = db.withTransaction {
             CsvExporter.Snapshot(trxDao.getAll(), catDao.getAll(), walletDao.getAll(), receiptDao.splits())
@@ -479,6 +677,20 @@ class MyduitRepository(
 
     private fun nowIso(): String = Instant.now().toString()
 
+    private fun InputStream.readBytesLimited(limit: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val read = read(buffer)
+            if (read == -1) break
+            total += read
+            require(total <= limit) { "Berkas backup melebihi batas ukuran" }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     private fun advance(date: LocalDate, interval: String): LocalDate = when (interval) {
         "daily" -> date.plusDays(1)
         "weekly" -> date.plusWeeks(1)
@@ -496,5 +708,9 @@ class MyduitRepository(
         val WALLET_TYPES = setOf("cash", "bank", "ewallet", "savings")
         val RECURRING_FREQUENCIES = setOf("daily", "weekly", "monthly")
         val SUBSCRIPTION_CYCLES = setOf("weekly", "monthly", "yearly")
+        const val FLOW_OPERATING = "operating"
+        const val FLOW_DEBT_PRINCIPAL = "debt_principal"
+        const val FLOW_RECEIVABLE_PRINCIPAL = "receivable_principal"
+        const val MAX_BACKUP_BYTES = 1_500_000_000L
     }
 }

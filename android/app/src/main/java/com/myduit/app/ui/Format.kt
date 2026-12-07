@@ -9,7 +9,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.round
 
-private val idLocale = Locale("id", "ID")
+private val idLocale = Locale.forLanguageTag("id-ID")
 private val rupiah = NumberFormat.getInstance(idLocale)
 private val dateFull = DateTimeFormatter.ofPattern("d MMM yyyy", idLocale)
 private val dateShort = DateTimeFormatter.ofPattern("d MMM", idLocale)

@@ -23,7 +23,7 @@ data class Wallet(
     @ColumnInfo(name = "created_at") val createdAt: String = ""
 )
 
-@Entity(tableName = "transactions")
+@Entity(tableName = "transactions", indices = [Index("debt_payment_id")])
 data class Transaction(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val type: String,            // "income" | "expense"
@@ -34,6 +34,8 @@ data class Transaction(
     val date: String,            // YYYY-MM-DD
     val photo: String? = null,   // path relatif /uploads/xxx.jpg
     val barcode: String? = null,
+    @ColumnInfo(name = "flow_kind", defaultValue = "'operating'") val flowKind: String = "operating",
+    @ColumnInfo(name = "debt_payment_id") val debtPaymentId: Long? = null,
     @ColumnInfo(name = "created_at") val createdAt: String = ""
 )
 

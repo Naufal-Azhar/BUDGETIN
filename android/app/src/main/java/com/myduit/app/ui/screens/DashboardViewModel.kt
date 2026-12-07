@@ -10,6 +10,7 @@ import com.myduit.app.data.Category
 import com.myduit.app.data.CategoryTotal
 import com.myduit.app.data.BudgetWithSpent
 import com.myduit.app.data.DashboardWidget
+import com.myduit.app.data.DebtWithProgress
 import com.myduit.app.data.GoalWithProgress
 import com.myduit.app.data.Transaction
 import com.myduit.app.data.TrxTotals
@@ -68,6 +69,10 @@ class DashboardViewModel(private val container: AppContainer) : ViewModel() {
 
     val goals: StateFlow<List<GoalWithProgress>> =
         repo.observeGoals()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val debts: StateFlow<List<DebtWithProgress>> =
+        repo.observeDebts()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val hideNominal: StateFlow<Boolean> =

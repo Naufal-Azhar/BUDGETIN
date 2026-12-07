@@ -18,7 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material3.Icon
@@ -42,12 +42,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.myduit.app.AppContainer
 import com.myduit.app.data.Category
 import com.myduit.app.data.Transaction
+import com.myduit.app.intelligence.analytics.FinancialInsight
 import com.myduit.app.ui.Bg
 import com.myduit.app.ui.CardSurface
 import com.myduit.app.ui.ChartBlue
+import com.myduit.app.ui.ChartOrange
 import com.myduit.app.ui.Expense
 import com.myduit.app.ui.Income
 import com.myduit.app.ui.Ink
+import com.myduit.app.ui.InkSoft
 import com.myduit.app.ui.Line
 import com.myduit.app.ui.Muted
 import com.myduit.app.ui.Space
@@ -83,6 +86,7 @@ fun InsightsScreen(container: AppContainer, onBack: () -> Unit) {
     val subscriptions by vm.subscriptions.collectAsStateWithLifecycle()
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val hide by vm.hideNominal.collectAsStateWithLifecycle()
+    val insights by vm.insights.collectAsStateWithLifecycle()
 
     var showMonthPicker by remember { mutableStateOf(false) }
     var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -146,7 +150,7 @@ fun InsightsScreen(container: AppContainer, onBack: () -> Unit) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.Filled.ArrowBack, contentDescription = "Kembali", tint = Ink)
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Ink)
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -212,6 +216,27 @@ fun InsightsScreen(container: AppContainer, onBack: () -> Unit) {
             }
 
             item("highlights") {
+                MyduitCard {
+                    SectionHeader(
+                        title = "Insight Myduit",
+                        subtitle = "Dihitung dari data aktual · ${yearMonthLabel(period)}"
+                    )
+                    Spacer(Modifier.height(Space.md))
+                    if (insights.isEmpty()) {
+                        Text(
+                            "Insight sedang dihitung…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted
+                        )
+                    }
+                    insights.forEach { insight ->
+                        InsightRow(insight)
+                        Spacer(Modifier.height(Space.sm))
+                    }
+                }
+            }
+
+            item("summary") {
                 MyduitCard {
                     SectionHeader(
                         title = "Ringkasan insight",
@@ -378,5 +403,25 @@ fun InsightsScreen(container: AppContainer, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InsightRow(insight: FinancialInsight) {
+    val color = when (insight.tone) {
+        FinancialInsight.Tone.POSITIVE -> Income
+        FinancialInsight.Tone.NEGATIVE -> Expense
+        FinancialInsight.Tone.WARNING -> ChartOrange
+        FinancialInsight.Tone.NEUTRAL -> MaterialTheme.colorScheme.secondary
+    }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Icons.Filled.Insights, color, size = 30.dp)
+            Spacer(Modifier.width(Space.sm))
+            Text(insight.title, style = MaterialTheme.typography.titleSmall, color = Ink)
+        }
+        Spacer(Modifier.height(Space.xs))
+        Text(insight.detail, style = MaterialTheme.typography.bodySmall, color = InkSoft)
+        Text(insight.source, style = MaterialTheme.typography.labelSmall, color = Muted)
     }
 }

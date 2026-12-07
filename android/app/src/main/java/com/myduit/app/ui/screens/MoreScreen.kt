@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -37,6 +38,8 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Shield
@@ -103,6 +106,7 @@ import com.myduit.app.ui.SurfaceSoft
 import com.myduit.app.ui.categoryIcon
 import com.myduit.app.ui.chartColor
 import com.myduit.app.ui.components.ConfirmDialog
+import com.myduit.app.ui.components.CalculatorSheet
 import com.myduit.app.ui.components.IconBadge
 import com.myduit.app.ui.components.LabelValue
 import com.myduit.app.ui.components.MyduitCard
@@ -111,6 +115,7 @@ import com.myduit.app.ui.components.PrimaryButton
 import com.myduit.app.ui.components.SecondaryButton
 import com.myduit.app.ui.components.SectionHeader
 import com.myduit.app.ui.fmtBytes
+import com.myduit.app.data.DebtReminderNotifier
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -125,11 +130,13 @@ fun MoreScreen(
     onOpenBudgets: () -> Unit,
     onOpenInsights: () -> Unit,
     onOpenRecurring: () -> Unit,
-    onOpenSubscriptions: () -> Unit
+    onOpenSubscriptions: () -> Unit,
+    onOpenDebts: () -> Unit
 ) {
     val vm: MoreViewModel = viewModel(factory = vmFactory(container))
     val categories by vm.categories.collectAsStateWithLifecycle()
     val hide by vm.hideNominal.collectAsStateWithLifecycle()
+    val debtReminders by container.settings.debtReminders.collectAsStateWithLifecycle(initialValue = true)
     val backup by vm.backup.collectAsStateWithLifecycle()
     val dark by container.dark.collectAsStateWithLifecycle()
     val dashboardOrder by container.settings.dashboardOrder.collectAsStateWithLifecycle(
@@ -140,10 +147,18 @@ fun MoreScreen(
     )
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    var showSecurity by remember { mutableStateOf(false) }
+    val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = null)
+    val elderly by container.settings.elderMode.collectAsStateWithLifecycle(initialValue = false)
+    val lockEnabled by container.appLock.enabled.collectAsStateWithLifecycle(initialValue = false)
 
     var showAddCategory by remember { mutableStateOf(false) }
     var confirmCsvExport by remember { mutableStateOf(false) }
     var confirmClearReceiptCorrections by remember { mutableStateOf(false) }
+    var showCalculator by remember { mutableStateOf(false) }
+    var showEncryptedBackup by remember { mutableStateOf(false) }
+    var showEncryptedRestore by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
     var categoryToDelete by remember { mutableStateOf<Category?>(null) }
 
     val createDoc = rememberLauncherForActivityResult(
@@ -220,9 +235,17 @@ fun MoreScreen(
 
             item("settings") {
                 MyduitCard(contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.xs)) {
+                    FinanceNavRow(
+                        icon = Icons.Filled.Shield,
+                        tint = ChartBlue,
+                        title = if (lockEnabled) "Keamanan & tampilan" else "Aktifkan kunci aplikasi",
+                        subtitle = "PIN, biometrik, tema, mode lansia",
+                        onClick = { showSecurity = true }
+                    )
+                    HorizontalDivider(color = Line)
                     SettingSwitchRow(
-                        title = "Tema gelap",
-                        subtitle = "Tampilan gelap premium, tersimpan otomatis",
+                        title = "Tema gelap (lama)",
+                        subtitle = "Dipakai bila tema baru belum dipilih",
                         checked = dark,
                         onCheckedChange = { container.setDark(it) }
                     )
@@ -234,6 +257,26 @@ fun MoreScreen(
                         onCheckedChange = { value ->
                             scope.launch { vm.setHideNominal(value) }
                         }
+                    )
+                    HorizontalDivider(color = Line)
+                    SettingSwitchRow(
+                        title = "Pengingat jatuh tempo",
+                        subtitle = "Notifikasi lokal H-3 untuk hutang/piutang, tanpa nominal.",
+                        checked = debtReminders,
+                        onCheckedChange = { value ->
+                            scope.launch {
+                                container.settings.setDebtReminders(value)
+                                if (value) DebtReminderNotifier.notifyDue(container.appContext)
+                            }
+                        }
+                    )
+                    HorizontalDivider(color = Line)
+                    FinanceNavRow(
+                        icon = Icons.Filled.Shield,
+                        tint = ChartPurple,
+                        title = "Privasi & data",
+                        subtitle = "Keterangan lokal, hapus semua data",
+                        onClick = { showPrivacy = true }
                     )
                     HorizontalDivider(color = Line)
                     FinanceNavRow(
@@ -273,6 +316,14 @@ fun MoreScreen(
                     )
                     HorizontalDivider(color = Line)
                     FinanceNavRow(
+                        icon = Icons.Filled.Payments,
+                        tint = ChartOrange,
+                        title = "Hutang & piutang",
+                        subtitle = "Sisa kewajiban, pembayaran, jatuh tempo",
+                        onClick = onOpenDebts
+                    )
+                    HorizontalDivider(color = Line)
+                    FinanceNavRow(
                         icon = Icons.Filled.EventRepeat,
                         tint = ChartTeal,
                         title = "Transaksi berulang",
@@ -286,6 +337,14 @@ fun MoreScreen(
                         title = "Langganan",
                         subtitle = "Biaya berulang bulanan",
                         onClick = onOpenSubscriptions
+                    )
+                    HorizontalDivider(color = Line)
+                    FinanceNavRow(
+                        icon = Icons.Filled.Calculate,
+                        tint = ChartTeal,
+                        title = "Kalkulator",
+                        subtitle = "Diskon, pajak, bagi tagihan, cicilan",
+                        onClick = { showCalculator = true }
                     )
                 }
             }
@@ -447,6 +506,22 @@ fun MoreScreen(
                     )
                     Spacer(Modifier.height(Space.sm))
                     SecondaryButton(
+                        text = "Backup terenkripsi (disarankan)",
+                        onClick = { showEncryptedBackup = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !backup.exporting && !backup.restoring,
+                        icon = Icons.Filled.Shield
+                    )
+                    Spacer(Modifier.height(Space.sm))
+                    SecondaryButton(
+                        text = "Restore backup terenkripsi",
+                        onClick = { showEncryptedRestore = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !backup.exporting && !backup.restoring,
+                        icon = Icons.Filled.Restore
+                    )
+                    Spacer(Modifier.height(Space.sm))
+                    SecondaryButton(
                         text = "Ekspor transaksi ke CSV",
                         onClick = { confirmCsvExport = true },
                         modifier = Modifier.fillMaxWidth(),
@@ -478,6 +553,55 @@ fun MoreScreen(
                 }
             }
         }
+    }
+
+    if (showCalculator) {
+        CalculatorSheet(
+            settings = container.settings,
+            onDismiss = { showCalculator = false }
+        )
+    }
+
+    if (showEncryptedBackup) {
+        EncryptedBackupSheet(
+            container = container,
+            onDismiss = { showEncryptedBackup = false },
+            onDone = { message ->
+                showEncryptedBackup = false
+                scope.launch { snackbar.showSnackbar(message) }
+            }
+        )
+    }
+
+    if (showEncryptedRestore) {
+        EncryptedRestoreSheet(
+            container = container,
+            onDismiss = { showEncryptedRestore = false },
+            onDone = { message ->
+                showEncryptedRestore = false
+                scope.launch { snackbar.showSnackbar(message) }
+            }
+        )
+    }
+
+    if (showSecurity) {
+        SecuritySettingsSheet(
+            container = container,
+            lockEnabled = lockEnabled,
+            themeMode = themeMode,
+            elderly = elderly,
+            onDismiss = { showSecurity = false }
+        )
+    }
+
+    if (showPrivacy) {
+        PrivacySheet(
+            container = container,
+            onDismiss = { showPrivacy = false },
+            onCleared = {
+                scope.launch { snackbar.showSnackbar("Data keuangan dihapus") }
+            }
+        )
     }
 
     if (confirmClearReceiptCorrections) {
@@ -631,6 +755,8 @@ private fun BackupPreviewDialog(
                 LabelValue("Transaksi", preview.transactions.toString())
                 if (preview.receipts > 0) {
                     LabelValue("Struk", "${preview.receipts} · ${preview.receiptItems} barang")
+                LabelValue("Hutang", preview.debts.toString())
+                LabelValue("Pembayaran hutang", preview.debtPayments.toString())
                 }
                 Spacer(Modifier.height(Space.xs))
                 LabelValue("Target", preview.goals.toString())
@@ -706,7 +832,7 @@ private fun formatBackupDate(iso: String?): String? = iso?.let {
     runCatching {
         Instant.parse(it)
             .atZone(ZoneId.systemDefault())
-            .format(DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", Locale("id", "ID")))
+            .format(DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", Locale.forLanguageTag("id-ID")))
     }.getOrNull()
 }
 
@@ -822,6 +948,7 @@ private fun dashboardWidgetLabel(key: String): String = when (key) {
     DashboardWidget.BUDGET -> "Budget bulan ini"
     DashboardWidget.CATEGORIES -> "Kategori"
     DashboardWidget.GOALS -> "Target"
+    DashboardWidget.DEBTS -> "Hutang & piutang"
     DashboardWidget.RECENT -> "Transaksi terbaru"
     else -> key
 }

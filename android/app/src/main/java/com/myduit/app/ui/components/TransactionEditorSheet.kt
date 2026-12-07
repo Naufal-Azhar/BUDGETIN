@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -66,6 +67,7 @@ import com.myduit.app.data.Category
 import com.myduit.app.data.PhotoStore
 import com.myduit.app.data.ReceiptOcr
 import com.myduit.app.data.ReceiptCorrection
+import com.myduit.app.data.SettingsStore
 import com.myduit.app.data.Transaction
 import com.myduit.app.data.WalletWithBalance
 import com.myduit.app.intelligence.classifier.ReceiptClassifier
@@ -134,6 +136,7 @@ fun TransactionEditorSheet(
     wallets: List<WalletWithBalance>,
     editing: Transaction?,
     hide: Boolean = false,
+    settings: SettingsStore,
     onDismiss: () -> Unit,
     onCheckDuplicate: suspend (Long, String, Long, Long?, LocalDate) -> Boolean,
     onLoadReceipt: suspend (Long) -> ReceiptDetails?,
@@ -194,6 +197,7 @@ fun TransactionEditorSheet(
     var possibleDuplicate by remember { mutableStateOf<PendingTransaction?>(null) }
     var scanAfterPick by remember { mutableStateOf(false) }
     var showPhotoSource by remember { mutableStateOf(false) }
+    var showCalculator by remember { mutableStateOf(false) }
 
     val effectiveEditing = editing.takeUnless { asNew }
 
@@ -518,7 +522,24 @@ fun TransactionEditorSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 colors = fieldColors()
             )
-
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = { showCalculator = true },
+                    enabled = !saving && !scanning
+                ) {
+                    Icon(
+                        Icons.Filled.Calculate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(Space.sm))
+                    Text("Kalkulator", color = MaterialTheme.colorScheme.secondary)
+                }
+            }
             Spacer(Modifier.height(Space.lg))
             Text("Tanggal", style = MaterialTheme.typography.labelLarge, color = InkSoft)
             Spacer(Modifier.height(Space.sm))
@@ -821,6 +842,17 @@ fun TransactionEditorSheet(
             }
             Spacer(Modifier.height(Space.md))
         }
+    }
+
+    if (showCalculator) {
+        CalculatorSheet(
+            settings = settings,
+            onDismiss = { showCalculator = false },
+            onUseAmount = { result ->
+                amount = formatWithThousands(result.toString())
+                error = null
+            }
+        )
     }
 
     if (showPhotoSource) {

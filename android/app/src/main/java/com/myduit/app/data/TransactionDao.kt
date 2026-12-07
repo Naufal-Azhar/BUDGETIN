@@ -58,7 +58,8 @@ interface TransactionDao {
             COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) AS expense,
             COUNT(*) AS count
            FROM transactions
-           WHERE (:month IS NULL OR substr(date,6,2)=:month)
+           WHERE flow_kind='operating'
+             AND (:month IS NULL OR substr(date,6,2)=:month)
              AND (:year IS NULL OR substr(date,1,4)=:year)"""
     )
     fun totals(month: String?, year: String?): Flow<TrxTotals>
@@ -77,6 +78,7 @@ interface TransactionDao {
             COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0) AS income,
             COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) AS expense
            FROM transactions
+           WHERE flow_kind='operating'
            GROUP BY month
            ORDER BY month ASC"""
     )
@@ -85,7 +87,7 @@ interface TransactionDao {
     @Query(
         """SELECT date, COALESCE(SUM(amount),0) AS expense
            FROM transactions
-           WHERE type='expense' AND substr(date,1,7)=:month
+           WHERE type='expense' AND flow_kind='operating' AND substr(date,1,7)=:month
            GROUP BY date
            ORDER BY date ASC"""
     )
@@ -93,6 +95,9 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transactions ORDER BY date DESC, id DESC")
     suspend fun getAll(): List<Transaction>
+
+    @Query("DELETE FROM transactions WHERE debt_payment_id=:paymentId")
+    suspend fun deleteByDebtPayment(paymentId: Long): Int
 }
 
 data class DailyTotal(

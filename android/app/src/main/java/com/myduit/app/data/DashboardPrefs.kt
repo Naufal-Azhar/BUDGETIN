@@ -9,8 +9,9 @@ object DashboardWidget {
     const val BUDGET = "budget"
     const val CATEGORIES = "categories"
     const val GOALS = "goals"
+    const val DEBTS = "debts"
     const val RECENT = "recent"
 
-    val all = listOf(HERO, WALLETS, METRICS, CHART, FORECAST, BUDGET, CATEGORIES, GOALS, RECENT)
+    val all = listOf(HERO, WALLETS, METRICS, CHART, FORECAST, BUDGET, CATEGORIES, GOALS, DEBTS, RECENT)
     val defaultOrder = all
 }

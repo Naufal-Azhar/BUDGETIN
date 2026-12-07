@@ -22,11 +22,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -268,7 +268,7 @@ fun TransactionsScreen(container: AppContainer) {
                         val dateSelected = selectedDate != null
                         MyduitCard {
                             EmptyState(
-                                icon = Icons.Filled.ReceiptLong,
+                                icon = Icons.AutoMirrored.Filled.ReceiptLong,
                                 title = when {
                                     dateSelected -> "Tidak ada transaksi"
                                     filtersActive -> "Tidak ada hasil"
@@ -350,6 +350,7 @@ fun TransactionsScreen(container: AppContainer) {
             wallets = wallets,
             editing = editing,
             hide = hide,
+            settings = container.settings,
             onDismiss = {
                 showQuickAdd = false
                 editing = null

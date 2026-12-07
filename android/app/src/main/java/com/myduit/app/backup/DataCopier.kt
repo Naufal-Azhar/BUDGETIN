@@ -13,6 +13,7 @@ import com.myduit.app.intelligence.classifier.ReceiptClassifier
  * Missing tables and columns from older backups are handled gracefully.
  */
 internal object DataCopier {
+    private val FLOW_KINDS = setOf("operating", "debt_principal", "receivable_principal")
 
     fun copyAll(src: SQLiteDatabase, dst: SupportSQLiteDatabase, photoPath: (String) -> String) {
         copyCategories(src, dst)
@@ -20,6 +21,8 @@ internal object DataCopier {
         copyWallets(src, dst)
         copyTransactions(src, dst, photoPath)
         copyReceipts(src, dst)
+        copyDebts(src, dst)
+        copyDebtPayments(src, dst)
         copyTransfers(src, dst)
         copyBudgets(src, dst)
         copyRecurring(src, dst)
@@ -116,6 +119,75 @@ internal object DataCopier {
         }
     }
 
+    private fun copyDebts(src: SQLiteDatabase, dst: SupportSQLiteDatabase) {
+        if (!hasTable(src, "debts")) return
+        src.rawQuery(
+            "SELECT id,kind,counterparty,principal,date,due_date,note,wallet_id,cash_moved,created_at FROM debts",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val kind = c.getString(1)
+                val counterparty = c.getString(2) ?: ""
+                val principal = c.getLong(3)
+                val cashMoved = c.getInt(8) != 0
+                require(kind == "payable" || kind == "receivable") { "Jenis hutang backup tidak valid" }
+                require(counterparty.isNotBlank() && counterparty.length <= 100) { "Nama pihak backup tidak valid" }
+                require(principal > 0) { "Nominal hutang backup tidak valid" }
+                require(!cashMoved || !c.isNull(7)) { "Hutang backup memindahkan saldo tanpa dompet" }
+                dst.execSQL(
+                    """INSERT INTO debts
+                       (id,kind,counterparty,principal,date,due_date,note,wallet_id,cash_moved,created_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    arrayOf<Any?>(
+                        c.getLong(0), kind, counterparty, principal, c.getString(4),
+                        nullable(c, 5), c.getString(6) ?: "",
+                        if (c.isNull(7)) null else c.getLong(7),
+                        if (cashMoved) 1 else 0, c.getString(9) ?: ""
+                    )
+                )
+            }
+        }
+    }
+
+    private fun copyDebtPayments(src: SQLiteDatabase, dst: SupportSQLiteDatabase) {
+        if (!hasTable(src, "debt_payments")) return
+        src.rawQuery(
+            """SELECT id,debt_id,amount,interest,fee,date,note,voided,created_at
+               FROM debt_payments ORDER BY id""",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val amount = c.getLong(2)
+                val interest = c.getLong(3)
+                val fee = c.getLong(4)
+                val total = listOf(amount, interest, fee)
+                    .fold(java.math.BigInteger.ZERO) { sum, v -> sum + v.toBigInteger() }
+                require(amount >= 0 && interest >= 0 && fee >= 0 && total.signum() > 0) {
+                    "Nominal pembayaran hutang backup tidak valid"
+                }
+                require((c.getString(6) ?: "").length <= 300) { "Catatan pembayaran backup terlalu panjang" }
+                dst.execSQL(
+                    """INSERT INTO debt_payments
+                       (id,debt_id,amount,interest,fee,date,note,voided,created_at)
+                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                    arrayOf<Any?>(
+                        c.getLong(0), c.getLong(1), amount, interest, fee,
+                        c.getString(5), c.getString(6) ?: "",
+                        if (c.getInt(7) != 0) 1 else 0, c.getString(8) ?: ""
+                    )
+                )
+            }
+        }
+        dst.query(
+            """SELECT 1 FROM debts d WHERE COALESCE((SELECT SUM(p.amount) FROM debt_payments p
+               WHERE p.debt_id=d.id AND p.voided=0),0) > d.principal LIMIT 1"""
+        ).use { require(!it.moveToFirst()) { "Pembayaran hutang backup melebihi pokok" } }
+        dst.query(
+            """SELECT 1 FROM transactions t LEFT JOIN debt_payments p ON p.id=t.debt_payment_id
+               WHERE t.debt_payment_id IS NOT NULL AND p.id IS NULL LIMIT 1"""
+        ).use { require(!it.moveToFirst()) { "Transaksi backup merujuk pembayaran yang hilang" } }
+    }
+
     private fun copyCategories(src: SQLiteDatabase, dst: SupportSQLiteDatabase) {
         if (!hasTable(src, "categories")) return
         src.rawQuery("SELECT id,name,type FROM categories", null).use { c ->
@@ -156,22 +228,28 @@ internal object DataCopier {
         if (!hasTable(src, "transactions")) return
         val columns = tableColumns(src, "transactions")
         val walletColumn = if ("wallet_id" in columns) "wallet_id" else "NULL"
+        val flowColumn = if ("flow_kind" in columns) "flow_kind" else "'operating'"
+        val paymentColumn = if ("debt_payment_id" in columns) "debt_payment_id" else "NULL"
         src.rawQuery(
-            """SELECT id,type,amount,category_id,$walletColumn,note,date,photo,barcode,created_at
+            """SELECT id,type,amount,category_id,$walletColumn,note,date,photo,barcode,created_at,
+                      $flowColumn,$paymentColumn
                FROM transactions""",
             null
         ).use { c ->
             while (c.moveToNext()) {
+                val flow = c.getString(10) ?: "operating"
+                require(flow in FLOW_KINDS) { "Jenis arus transaksi backup tidak dikenal" }
                 dst.execSQL(
                     """INSERT INTO transactions
-                       (id,type,amount,category_id,wallet_id,note,date,photo,barcode,created_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                       (id,type,amount,category_id,wallet_id,note,date,photo,barcode,created_at,flow_kind,debt_payment_id)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                     arrayOf<Any?>(
                         c.getLong(0), c.getString(1), c.getLong(2), c.getLong(3),
                         if (c.isNull(4)) null else c.getLong(4),
                         c.getString(5) ?: "", c.getString(6),
                         c.getString(7)?.takeIf { it.isNotBlank() }?.let(photoPath),
-                        nullable(c, 8), c.getString(9) ?: ""
+                        nullable(c, 8), c.getString(9) ?: "", flow,
+                        if (c.isNull(11)) null else c.getLong(11)
                     )
                 )
             }

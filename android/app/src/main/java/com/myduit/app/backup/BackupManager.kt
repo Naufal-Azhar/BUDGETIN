@@ -43,6 +43,8 @@ data class BackupPreview(
     val subscriptions: Int,
     val receipts: Int,
     val receiptItems: Int,
+    val debts: Int,
+    val debtPayments: Int,
     val exportedAt: String?,
     val version: Int
 )
@@ -223,6 +225,8 @@ object BackupManager {
                             val w = db.openHelper.writableDatabase
                             w.execSQL("DELETE FROM subscriptions")
                             w.execSQL("DELETE FROM recurring_templates")
+                            w.execSQL("DELETE FROM debt_payments")
+                            w.execSQL("DELETE FROM debts")
                             w.execSQL("DELETE FROM transfers")
                             w.execSQL("DELETE FROM budgets")
                             w.execSQL("DELETE FROM wallets")
@@ -332,6 +336,8 @@ object BackupManager {
                 var subscriptions = 0
                 var receipts = 0
                 var receiptItems = 0
+                var debts = 0
+                var debtPayments = 0
                 SQLiteDatabase.openDatabase(tmpDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
                     val legacy = validateBackupDatabase(db)
                     fun count(table: String): Int =
@@ -353,6 +359,10 @@ object BackupManager {
                     if (db.version >= 3) {
                         receipts = count("receipts")
                         receiptItems = count("receipt_items")
+                    }
+                    if (db.version >= 6) {
+                        debts = count("debts")
+                        debtPayments = count("debt_payments")
                     }
                 }
 
@@ -386,6 +396,8 @@ object BackupManager {
                     subscriptions = subscriptions,
                     receipts = receipts,
                     receiptItems = receiptItems,
+                    debts = debts,
+                    debtPayments = debtPayments,
                     exportedAt = manifest?.optString("exportedAt")?.takeIf { it.isNotBlank() },
                     version = manifest?.optInt("version", 1) ?: 1
                 )

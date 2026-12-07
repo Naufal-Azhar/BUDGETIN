@@ -4,6 +4,7 @@ import android.content.Context
 import com.myduit.app.data.MyduitDatabase
 import com.myduit.app.data.MyduitRepository
 import com.myduit.app.data.SettingsStore
+import com.myduit.app.data.AppLockStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +20,7 @@ import java.time.YearMonth
  * Single DI container. Holds process-wide singletons and the persisted theme state.
  */
 class AppContainer(private val ctx: Context) {
+    val appContext: Context get() = ctx.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _period = MutableStateFlow(YearMonth.now())
@@ -44,6 +46,12 @@ class AppContainer(private val ctx: Context) {
         }
 
     val settings: SettingsStore by lazy { SettingsStore(ctx) }
+    val appLock: AppLockStore by lazy { AppLockStore(ctx) }
+
+    fun applyScreenshotProtection(enabled: Boolean, activity: android.app.Activity) {
+        if (enabled) activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
 
     val dark: StateFlow<Boolean> = settings.darkTheme
         .stateIn(scope, SharingStarted.Eagerly, true)

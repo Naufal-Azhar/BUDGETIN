@@ -11,6 +11,10 @@ import com.myduit.app.data.MonthlyTotal
 import com.myduit.app.data.Subscription
 import com.myduit.app.data.Transaction
 import com.myduit.app.data.TrxTotals
+import com.myduit.app.data.DebtWithProgress
+import com.myduit.app.data.GoalWithProgress
+import com.myduit.app.intelligence.analytics.FinancialIntelligence
+import com.myduit.app.intelligence.analytics.InsightInput
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +74,37 @@ class InsightsViewModel(private val container: AppContainer) : ViewModel() {
     val hideNominal: StateFlow<Boolean> =
         container.settings.hideNominal
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val debts: StateFlow<List<DebtWithProgress>> =
+        repo.observeDebts()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val goals: StateFlow<List<GoalWithProgress>> =
+        repo.observeGoals()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Insight deterministik dari data bulan terpilih; dihitung ulang saat input berubah. */
+    val insights: StateFlow<List<com.myduit.app.intelligence.analytics.FinancialInsight>> =
+        kotlinx.coroutines.flow.combine(
+            period, totals, breakdown, budgets, debts, goals, monthlyTotals, categories
+        ) { values ->
+            @Suppress("UNCHECKED_CAST")
+            val p = values[0] as YearMonth
+            FinancialIntelligence.analyze(
+                InsightInput(
+                    period = p,
+                    today = java.time.LocalDate.now(),
+                    totals = values[1] as TrxTotals,
+                    previousExpense = (values[6] as List<MonthlyTotal>)
+                        .firstOrNull { it.month == p.minusMonths(1).toString() }?.expense,
+                    categoryTotals = values[2] as List<CategoryTotal>,
+                    categories = (values[7] as List<Category>).associate { it.id to it.name },
+                    budgets = values[3] as List<BudgetWithSpent>,
+                    debts = values[4] as List<DebtWithProgress>,
+                    goals = values[5] as List<GoalWithProgress>
+                )
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setPeriod(period: YearMonth) = container.setPeriod(period)
 

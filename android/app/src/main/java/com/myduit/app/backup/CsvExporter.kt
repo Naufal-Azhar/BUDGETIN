@@ -30,7 +30,7 @@ internal object CsvExporter {
             requireNotNull(out) { "Tidak bisa menulis file CSV" }
             out.bufferedWriter(Charsets.UTF_8).use { writer ->
                 writer.write("\uFEFF")
-                writer.write("id,type,amount,category,wallet,note,date,photo,barcode,created_at,category_allocation\n")
+                writer.write("id,type,amount,category,wallet,note,date,photo,barcode,created_at,flow_kind,category_allocation\n")
                 snapshot.transactions.forEach { trx ->
                     writer.write(
                         listOf(
@@ -44,6 +44,7 @@ internal object CsvExporter {
                             escape(trx.photo ?: ""),
                             escape(trx.barcode ?: ""),
                             escape(trx.createdAt),
+                            trx.flowKind,
                             escape(receiptSplits[trx.id].orEmpty().joinToString(" | ") {
                                 "${categoryNames[it.categoryId] ?: it.categoryId}: ${it.amount}"
                             })

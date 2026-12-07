@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -118,14 +118,14 @@ fun HeroAndMetricPreview() {
                     MetricCard(
                         "Pemasukan",
                         "Rp 8,5 jt",
-                        Icons.Filled.TrendingUp,
+                        Icons.AutoMirrored.Filled.TrendingUp,
                         Income,
                         Modifier.weight(1f)
                     )
                     MetricCard(
                         "Pengeluaran",
                         "Rp 1,2 jt",
-                        Icons.Filled.TrendingDown,
+                        Icons.AutoMirrored.Filled.TrendingDown,
                         Expense,
                         Modifier.weight(1f)
                     )
