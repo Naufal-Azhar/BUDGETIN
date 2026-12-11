@@ -3,11 +3,13 @@ package com.myduit.app.ui
 import android.app.Activity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
@@ -163,7 +165,7 @@ private val ComfortColors = lightColorScheme(
     onPrimary = ComfortTokens.OnPrimary,
     primaryContainer = ComfortTokens.PrimaryContainer,
     onPrimaryContainer = ComfortTokens.PrimaryText,
-    secondary = ComfortTokens.ProgressIndicator,
+    secondary = ComfortTokens.Primary,
     onSecondary = ComfortTokens.OnPrimary,
     secondaryContainer = ComfortTokens.PrimaryContainer,
     onSecondaryContainer = ComfortTokens.PrimaryText,
@@ -332,8 +334,12 @@ fun MyduitTheme(container: AppContainer, content: @Composable () -> Unit) {
         colorScheme = colors,
         typography = if (elderly) ElderlyTypography else AppTypography,
         shapes = AppShapes,
-        content = content
-    )
+    ) {
+        CompositionLocalProvider(
+            LocalMinimumInteractiveComponentSize provides if (elderly) ElderlyTokens.touchTarget else 48.dp,
+            content = content
+        )
+    }
 }
 
 /** Preview-only: dark palette without a container. */

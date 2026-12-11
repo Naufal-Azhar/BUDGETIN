@@ -24,8 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,7 +40,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.myduit.app.data.PhotoStore
 import com.myduit.app.ui.components.IconBadge
+import kotlinx.coroutines.CancellationException
 import java.io.File
 
 data class ImageSourcePicker(
@@ -63,6 +67,11 @@ fun rememberImageSourcePicker(
     val currentOnError by rememberUpdatedState(onError)
     var pendingCameraUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingCameraFile by rememberSaveable { mutableStateOf<String?>(null) }
+    var captured by remember { mutableStateOf<File?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { captured?.delete() }
+    }
 
     fun cleanupPendingCamera() {
         pendingCameraFile?.let { runCatching { File(it).delete() } }
@@ -71,12 +80,18 @@ fun rememberImageSourcePicker(
     }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            captured?.delete()
+            captured = null
+        }
         currentOnPicked(uri)
     }
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val uri = pendingCameraUri?.let(Uri::parse)
         if (success && uri != null) {
+            captured?.delete()
+            captured = pendingCameraFile?.let(::File)
             currentOnPicked(uri)
         } else {
             cleanupPendingCamera()
@@ -112,6 +127,24 @@ fun rememberImageSourcePicker(
         openCamera = { openCamera() },
         openGallery = { openGallery() }
     )
+}
+
+@Composable
+internal fun storedPhotoModel(path: String?): ByteArray? {
+    val ctx = LocalContext.current
+    val photo by produceState<ByteArray?>(null, path, ctx) {
+        value = null
+        if (path != null) {
+            try {
+                value = PhotoStore.load(ctx, path)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The edit action stays available so a missing or damaged photo can be replaced.
+            }
+        }
+    }
+    return photo
 }
 
 private fun createCameraTarget(ctx: Context): CameraTarget {

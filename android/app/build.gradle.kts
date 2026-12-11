@@ -67,6 +67,7 @@ dependencies {
 
     // Room
     implementation("androidx.room:room-runtime:2.7.0")
+    implementation("net.zetetic:sqlcipher-android:4.21.0")
 
     ksp("androidx.room:room-compiler:2.7.0")
 

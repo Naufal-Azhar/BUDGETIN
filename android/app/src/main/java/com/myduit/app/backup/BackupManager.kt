@@ -58,23 +58,21 @@ object BackupManager {
             val snapshot = File.createTempFile("backup_export_", ".db", ctx.cacheDir)
             try {
                 createSnapshot(db, snapshot)
-                val photos = File(ctx.filesDir, "uploads").listFiles().orEmpty().filter { it.isFile }
-                SQLiteDatabase.openDatabase(snapshot.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { src ->
+                val photos = SQLiteDatabase.openDatabase(snapshot.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { src ->
                     src.rawQuery("SELECT photo FROM transactions UNION SELECT photo FROM goals", null).use { c ->
-                        while (c.moveToNext()) {
-                            val path = c.getString(0)?.takeIf { it.isNotBlank() } ?: continue
-                            val photo = PhotoStore.fileForPath(ctx, path)
-                            require(photo != null && photo.isFile && photos.any { it.name == photo.name }) {
-                                "Foto tidak ditemukan: $path"
-                            }
-                        }
+                        buildList { while (c.moveToNext()) c.getString(0)?.takeIf(String::isNotBlank)?.let(::add) }
                     }
                 }
                 ctx.contentResolver.openOutputStream(target, "wt").use { os ->
                     requireNotNull(os) { "Tidak bisa menulis ke file backup" }
                     ZipOutputStream(os).use { zip ->
                         addFile(zip, snapshot, "myduit.db")
-                        photos.forEach { addFile(zip, it, "uploads/${it.name}") }
+                        photos.forEach { path ->
+                            require(PhotoStore.isValidPath(path)) { "Path foto database tidak valid" }
+                            zip.putNextEntry(ZipEntry(path.removePrefix("/")))
+                            PhotoStore.copyTo(ctx, path, zip, MAX_EXTRACTED)
+                            zip.closeEntry()
+                        }
                         zip.putNextEntry(ZipEntry("manifest.json"))
                         val exportedAt = Instant.now().toString()
                         zip.write(
@@ -149,7 +147,6 @@ object BackupManager {
         operation.withLock {
             // Same filesystem as uploads: installation uses renames, not a second copy.
             val tmpDir = Files.createTempDirectory(ctx.filesDir.toPath(), "backup_restore_").toFile()
-            val uploadsDir = File(ctx.filesDir, "uploads")
             val installed = mutableListOf<File>()
             var committed = false
             try {
@@ -169,18 +166,22 @@ object BackupManager {
                         while (entry != null) {
                             require(++entryCount <= 100_000) { "Terlalu banyak file dalam backup" }
                             val name = entry.name.replace('\\', '/')
+                            if (name.startsWith("uploads/") && !entry.isDirectory) {
+                                require(PhotoStore.isValidPath("/$name")) { "Path foto backup tidak valid" }
+                                require(seen.add(name)) { "Foto duplikat dalam backup" }
+                                val path = restoredPath("/$name")
+                                photos["/$name"] = path
+                                val staged = File(tmpDir, path.substringAfterLast('/'))
+                                extractedBytes += PhotoStore.sealInto(ctx, zin, staged, path, MAX_EXTRACTED - extractedBytes)
+                                zin.closeEntry()
+                                entry = zin.nextEntry
+                                continue
+                            }
                             val output = when {
                                 name == "myduit.db" || name == "money.db" -> {
                                     require(seen.add("database")) { "Database duplikat dalam backup" }
                                     require(!entry.isDirectory) { "Database backup tidak valid" }
                                     tmpDb
-                                }
-                                name.startsWith("uploads/") && !entry.isDirectory -> {
-                                    require(PhotoStore.isValidPath("/$name")) { "Path foto backup tidak valid" }
-                                    require(seen.add(name)) { "Foto duplikat dalam backup" }
-                                    val path = restoredPath("/$name")
-                                    photos["/$name"] = path
-                                    File(tmpDir, path.substringAfterLast('/'))
                                 }
                                 else -> null
                             }
@@ -192,7 +193,7 @@ object BackupManager {
                                 while (count != -1) {
                                     currentCoroutineContext().ensureActive()
                                     extractedBytes += count
-                                    require(extractedBytes <= 4L * 1024 * 1024 * 1024) { "Backup melebihi batas 4 GiB" }
+                                    require(extractedBytes <= MAX_EXTRACTED) { "Backup melebihi batas 4 GiB" }
                                     out?.write(buffer, 0, count)
                                     count = zin.read(buffer)
                                 }
@@ -205,18 +206,16 @@ object BackupManager {
                     }
                 }
                 require(tmpDb.isFile && tmpDb.length() > 0) { "Backup tidak berisi database" }
-                check(uploadsDir.isDirectory || uploadsDir.mkdirs()) { "Tidak bisa membuat folder foto" }
-                val oldPhotos = uploadsDir.listFiles().orEmpty().toList()
+                val oldPhotos = PhotoStore.paths(ctx)
                 SQLiteDatabase.openDatabase(tmpDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { src ->
                     val legacy = validateBackupDatabase(src)
                     // Fresh names keep existing photos intact until the DB commits. A crash
                     // can leave orphan files, but never replaces/deletes a live photo early.
                     photos.values.forEach { path ->
                         val staged = File(tmpDir, path.substringAfterLast('/'))
-                        val target = File(uploadsDir, staged.name)
-                        check(!target.exists() && staged.renameTo(target)) { "Tidak bisa memasang foto backup" }
-                        installed.add(target)
+                        installed.add(PhotoStore.publish(ctx, staged, path))
                     }
+                    if (installed.isNotEmpty()) PhotoStore.syncPublished(ctx)
                     currentCoroutineContext().ensureActive()
                     // Cancellation must not delete installed photos after SQLite commits
                     // but before withTransaction resumes on this dispatcher.
@@ -252,7 +251,7 @@ object BackupManager {
                         committed = true
                     }
                 }
-                oldPhotos.forEach { it.delete() }
+                oldPhotos.forEach { PhotoStore.deleteByPath(ctx, it) }
             } finally {
                 if (!committed) installed.forEach { it.delete() }
                 tmpDir.deleteRecursively()
@@ -303,7 +302,7 @@ object BackupManager {
                                 var count = zin.read(buffer)
                                 while (count != -1) {
                                     totalBytes += count
-                                    require(totalBytes <= 4L * 1024 * 1024 * 1024) {
+                                    require(totalBytes <= MAX_EXTRACTED) {
                                         "Backup melebihi batas 4 GiB"
                                     }
                                     out?.write(buffer, 0, count)
@@ -427,4 +426,6 @@ object BackupManager {
         file.inputStream().use { it.copyTo(zip) }
         zip.closeEntry()
     }
+
+    private const val MAX_EXTRACTED = 4L * 1024 * 1024 * 1024
 }

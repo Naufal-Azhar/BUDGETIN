@@ -217,6 +217,7 @@ abstract class MyduitDatabase : RoomDatabase() {
                 MyduitDatabase::class.java,
                 name
             )
+                .openHelperFactory(EncryptedDatabase)
                 .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .addCallback(object : Callback() {
                     // onOpen also runs after a schema migration, unlike onCreate.

@@ -19,7 +19,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.InputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -115,8 +114,7 @@ class MyduitRepository(
             ).forEach { db.openHelper.writableDatabase.execSQL("DELETE FROM $it") }
             db.openHelper.writableDatabase.execSQL("DELETE FROM sqlite_sequence")
         }
-        val uploads = File(ctx.filesDir, "uploads")
-        uploads.listFiles()?.forEach { it.delete() }
+        PhotoStore.paths(ctx).forEach { PhotoStore.deleteByPath(ctx, it) }
         MyduitDatabase.seedIfEmptyFor(db)
     }
 
@@ -617,34 +615,27 @@ class MyduitRepository(
     /** Buat ZIP di cache, enkripsi AES-GCM, lalu salin ke URI tujuan. */
     suspend fun exportEncryptedBackup(target: Uri, passphrase: CharArray) = withContext(Dispatchers.IO) {
         val tmpZip = File.createTempFile("myduit_enc_", ".zip", ctx.cacheDir)
-        val tmpEnc = File.createTempFile("myduit_enc_", ".bin", ctx.cacheDir)
         try {
             BackupManager.exportTo(ctx, db, Uri.fromFile(tmpZip))
-            require(tmpZip.length() <= MAX_BACKUP_BYTES) { "Backup terlalu besar untuk dienkripsi di perangkat ini" }
-            val encrypted = BackupCrypto.encrypt(tmpZip.readBytes(), passphrase)
-            tmpEnc.writeBytes(encrypted)
+            require(tmpZip.length() <= BackupCrypto.MAX_BYTES) { "Backup melebihi batas 4 GiB" }
             ctx.contentResolver.openOutputStream(target, "wt").use { os ->
                 requireNotNull(os) { "Tidak bisa menulis backup terenkripsi" }
-                tmpEnc.inputStream().use { it.copyTo(os) }
+                tmpZip.inputStream().buffered().use { BackupCrypto.write(it, os, passphrase) }
             }
         } finally {
             tmpZip.delete()
-            tmpEnc.delete()
         }
     }
 
     /** Dekripsi berkas lalu restore; passphrase salah tidak menyentuh data hidup. */
-    suspend fun restoreEncryptedBackup(source: Uri, passphrase: CharArray) {
-        val zip = withContext(Dispatchers.IO) {
-            val encrypted = ctx.contentResolver.openInputStream(source).use { input ->
-                requireNotNull(input) { "Tidak bisa membaca berkas backup" }
-                    .readBytesLimited(MAX_BACKUP_BYTES)
-            }
-            BackupCrypto.decrypt(encrypted, passphrase)
-        }
+    suspend fun restoreEncryptedBackup(source: Uri, passphrase: CharArray) = withContext(Dispatchers.IO) {
+        // shortcut: staging needs disk for one plaintext ZIP; use encrypted random-access staging if this becomes limiting.
         val tmp = File.createTempFile("myduit_dec_", ".zip", ctx.cacheDir)
         try {
-            tmp.writeBytes(zip)
+            ctx.contentResolver.openInputStream(source).use { input ->
+                requireNotNull(input) { "Tidak bisa membaca berkas backup" }
+                tmp.outputStream().buffered().use { BackupCrypto.read(input.buffered(), it, passphrase) }
+            }
             BackupManager.importFrom(ctx, db, Uri.fromFile(tmp))
         } finally {
             tmp.delete()
@@ -677,20 +668,6 @@ class MyduitRepository(
 
     private fun nowIso(): String = Instant.now().toString()
 
-    private fun InputStream.readBytesLimited(limit: Long): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        var total = 0L
-        while (true) {
-            val read = read(buffer)
-            if (read == -1) break
-            total += read
-            require(total <= limit) { "Berkas backup melebihi batas ukuran" }
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray()
-    }
-
     private fun advance(date: LocalDate, interval: String): LocalDate = when (interval) {
         "daily" -> date.plusDays(1)
         "weekly" -> date.plusWeeks(1)
@@ -711,6 +688,5 @@ class MyduitRepository(
         const val FLOW_OPERATING = "operating"
         const val FLOW_DEBT_PRINCIPAL = "debt_principal"
         const val FLOW_RECEIVABLE_PRINCIPAL = "receivable_principal"
-        const val MAX_BACKUP_BYTES = 1_500_000_000L
     }
 }

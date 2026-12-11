@@ -7,6 +7,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
@@ -27,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -99,28 +103,35 @@ fun MyduitNavHost(container: AppContainer) {
                         .background(Bg)
                         .padding(horizontal = Space.lg, vertical = Space.sm)
                 ) {
-                    NavigationBar(
+                    val rows = if (LocalDensity.current.fontScale >= 1.5f) tabs.chunked(2) else listOf(tabs)
+                    Column(
                         modifier = Modifier
                             .clip(RoundedCornerShape(24.dp))
                             .border(1.dp, Line, RoundedCornerShape(24.dp)),
-                        containerColor = CardSurface,
-                        tonalElevation = 0.dp
                     ) {
-                        tabs.forEach { tab ->
-                            val selected = current?.hierarchy?.any { it.route == tab.dest.route } == true
-                            NavigationBarItem(
-                                selected = selected,
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.secondary,
-                                    selectedTextColor = Ink,
-                                    indicatorColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
-                                    unselectedIconColor = Muted,
-                                    unselectedTextColor = Muted
-                                ),
-                                onClick = { openTab(tab.dest) },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label) }
-                            )
+                        rows.forEachIndexed { index, row ->
+                            NavigationBar(
+                                containerColor = CardSurface,
+                                tonalElevation = 0.dp,
+                                windowInsets = if (index == rows.lastIndex) NavigationBarDefaults.windowInsets
+                                    else WindowInsets(0, 0, 0, 0)
+                            ) {
+                                row.forEach { tab ->
+                                    NavigationBarItem(
+                                        selected = current?.hierarchy?.any { it.route == tab.dest.route } == true,
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.secondary,
+                                            selectedTextColor = Ink,
+                                            indicatorColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
+                                            unselectedIconColor = Muted,
+                                            unselectedTextColor = Muted
+                                        ),
+                                        onClick = { openTab(tab.dest) },
+                                        icon = { Icon(tab.icon, contentDescription = null) },
+                                        label = { Text(tab.label) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

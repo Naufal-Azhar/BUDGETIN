@@ -46,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.myduit.app.data.GoalDeposit
 import com.myduit.app.data.GoalWithProgress
-import com.myduit.app.data.PhotoStore
+import com.myduit.app.ui.storedPhotoModel
 import com.myduit.app.ui.Accent
 import com.myduit.app.ui.CardSurface
 import com.myduit.app.ui.Expense
@@ -101,7 +100,6 @@ fun GoalFormSheet(
     onSubmit: suspend (GoalDraft) -> Unit,
     onSaved: () -> Unit = {}
 ) {
-    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -288,10 +286,8 @@ fun GoalFormSheet(
             }
 
             Spacer(Modifier.height(Space.lg))
-            val preview = photoUri ?: PhotoStore.fileForPath(ctx, photoPath)
-                ?.takeIf { it.exists() }
-                ?.let { Uri.fromFile(it) }
-            if (preview != null) {
+            val preview = photoUri ?: storedPhotoModel(photoPath)
+            if (photoUri != null || photoPath != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(
                         model = preview,
@@ -372,7 +368,6 @@ fun GoalDetailSheet(
     onDeleteDeposit: suspend (GoalDeposit) -> Unit,
     onMessage: (String) -> Unit = {}
 ) {
-    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -392,9 +387,7 @@ fun GoalDetailSheet(
     val percent = (fraction * 100).toInt()
     val remaining = (goal.targetAmount - goal.deposited).coerceAtLeast(0)
     val done = goal.status == "done"
-    val photo = PhotoStore.fileForPath(ctx, goal.photo)
-        ?.takeIf { it.exists() }
-        ?.let { Uri.fromFile(it) }
+    val photo = storedPhotoModel(goal.photo)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

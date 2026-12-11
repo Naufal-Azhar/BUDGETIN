@@ -1,5 +1,8 @@
 package com.myduit.app.ui.components
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -814,7 +817,7 @@ fun PrimaryButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(52.dp),
+        modifier = modifier.heightIn(min = maxOf(52.dp, LocalMinimumInteractiveComponentSize.current)),
         enabled = enabled && !loading,
         shape = RoundedCornerShape(Radius.input),
         colors = ButtonDefaults.buttonColors(
@@ -851,7 +854,7 @@ fun SecondaryButton(
 ) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.height(52.dp),
+        modifier = modifier.heightIn(min = maxOf(52.dp, LocalMinimumInteractiveComponentSize.current)),
         enabled = enabled,
         shape = RoundedCornerShape(Radius.input),
         border = BorderStroke(1.dp, Line),

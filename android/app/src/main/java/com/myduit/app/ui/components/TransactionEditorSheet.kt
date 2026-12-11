@@ -64,7 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.myduit.app.data.Category
-import com.myduit.app.data.PhotoStore
+import com.myduit.app.ui.storedPhotoModel
 import com.myduit.app.data.ReceiptOcr
 import com.myduit.app.data.ReceiptCorrection
 import com.myduit.app.data.SettingsStore
@@ -219,14 +219,15 @@ fun TransactionEditorSheet(
         receiptChanged = true
     }
 
-    fun scanReceipt(uri: Uri) {
+    fun scanReceipt(uri: Uri?, storedPath: String? = null) {
         scope.launch {
             scanning = true
             scanReview = null
             categoryChosenAfterScan = false
             error = null
             runCatching {
-                val result = ReceiptOcr.scan(ctx, uri)
+                val result = if (uri != null) ReceiptOcr.scan(ctx, uri)
+                    else ReceiptOcr.scanStored(ctx, checkNotNull(storedPath))
                 result to onFindCorrections(result.items.map { it.name })
             }.onSuccess { (result, corrections) ->
                     val filled = mutableListOf<String>()
@@ -654,10 +655,8 @@ fun TransactionEditorSheet(
 
             if (!isTransfer) {
                 Spacer(Modifier.height(Space.lg))
-                val preview = photoUri ?: PhotoStore.fileForPath(ctx, photoPath)
-                    ?.takeIf { it.exists() }
-                    ?.let { Uri.fromFile(it) }
-                if (preview != null) {
+                val preview = photoUri ?: storedPhotoModel(photoPath)
+                if (photoUri != null || photoPath != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(
                             model = preview,
@@ -696,11 +695,8 @@ fun TransactionEditorSheet(
                 SecondaryButton(
                     text = if (scanning) "Memindai struk…" else "Scan struk (offline)",
                     onClick = {
-                        val uri = photoUri ?: PhotoStore.fileForPath(ctx, photoPath)
-                            ?.takeIf { it.exists() }
-                            ?.let { Uri.fromFile(it) }
-                        if (uri != null) {
-                            scanReceipt(uri)
+                        if (photoUri != null || photoPath != null) {
+                            scanReceipt(photoUri, photoPath)
                         } else {
                             scanAfterPick = true
                             showPhotoSource = true

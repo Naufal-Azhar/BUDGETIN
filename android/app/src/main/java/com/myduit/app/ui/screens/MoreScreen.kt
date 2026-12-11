@@ -1,5 +1,9 @@
 package com.myduit.app.ui.screens
 
+import android.Manifest
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -147,6 +151,15 @@ fun MoreScreen(
     )
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    var reminderPermission by remember { mutableStateOf(DebtReminderNotifier.hasPermission(container.appContext)) }
+    val requestReminderPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        reminderPermission = granted
+        scope.launch {
+            container.settings.setDebtReminders(granted)
+            if (granted) DebtReminderNotifier.notifyDue(container.appContext)
+            else snackbar.showSnackbar("Izinkan notifikasi Myduit di pengaturan Android.")
+        }
+    }
     var showSecurity by remember { mutableStateOf(false) }
     val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = null)
     val elderly by container.settings.elderMode.collectAsStateWithLifecycle(initialValue = false)
@@ -262,9 +275,11 @@ fun MoreScreen(
                     SettingSwitchRow(
                         title = "Pengingat jatuh tempo",
                         subtitle = "Notifikasi lokal H-3 untuk hutang/piutang, tanpa nominal.",
-                        checked = debtReminders,
+                        checked = debtReminders && reminderPermission,
                         onCheckedChange = { value ->
-                            scope.launch {
+                            if (value && !DebtReminderNotifier.hasPermission(container.appContext)) {
+                                requestReminderPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else scope.launch {
                                 container.settings.setDebtReminders(value)
                                 if (value) DebtReminderNotifier.notifyDue(container.appContext)
                             }
@@ -683,6 +698,7 @@ private fun SettingSwitchRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = Space.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -693,7 +709,7 @@ private fun SettingSwitchRow(
         Spacer(Modifier.width(Space.md))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = OnAccent,
                 checkedTrackColor = Accent,

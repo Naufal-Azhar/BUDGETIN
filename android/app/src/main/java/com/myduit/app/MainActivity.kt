@@ -1,13 +1,16 @@
 package com.myduit.app
 
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -29,7 +32,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -42,21 +44,20 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as MyduitApp).container
-        val lockStatic = this
+        container.applyScreenshotProtection(true, this)
         setContent {
             MyduitTheme(container) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    val lockEnabled by lockVm.lockEnabled.collectAsStateWithLifecycle()
-                    val locked by lockVm.locked.collectAsStateWithLifecycle()
+                    val lockState by lockVm.state.collectAsStateWithLifecycle()
                     val error by lockVm.error.collectAsStateWithLifecycle()
                     val biometricOn by lockVm.biometricEnabled.collectAsStateWithLifecycle()
                     val screenProtect by container.settings.screenshotProtection
                         .collectAsStateWithLifecycle(initialValue = true)
                     LaunchedEffect(screenProtect) {
-                        container.applyScreenshotProtection(screenProtect, lockStatic)
+                        container.applyScreenshotProtection(screenProtect, this@MainActivity)
                     }
-                    if (lockEnabled && locked) {
-                        Box(Modifier.fillMaxSize().padding(24.dp)) {
+                    if (lockState == LockState.LOCKED) {
+                        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(24.dp)) {
                             AppLockScreen(
                                 title = "Myduit terkunci",
                                 subtitle = "Masukkan PIN untuk melanjutkan",
@@ -73,7 +74,7 @@ class MainActivity : FragmentActivity() {
                                 }
                             )
                         }
-                    } else {
+                    } else if (lockState != LockState.LOADING) {
                         MyduitNavHost(container = container)
                     }
                 }
@@ -81,9 +82,9 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onPause() {
-        super.onPause()
+    override fun onStop() {
         if (!isChangingConfigurations) lockVm.onBackground()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -93,23 +94,33 @@ class MainActivity : FragmentActivity() {
 }
 
 /** Memegang status kunci selama proses hidup; tidak bergantung pada state Composable. */
+internal enum class LockState { LOADING, DISABLED, LOCKED, UNLOCKED }
+
 class LockViewModel(private val container: AppContainer) : ViewModel() {
-    val lockEnabled: StateFlow<Boolean> = container.appLock.enabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    private val _state = MutableStateFlow(LockState.LOADING)
+    internal val state = _state.asStateFlow()
     val biometricEnabled: StateFlow<Boolean> = container.appLock.biometricEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    private val _locked = MutableStateFlow(false)
-    val locked: StateFlow<Boolean> = _locked.asStateFlow()
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
     private var leftAt = 0L
+    private var timeoutSeconds = 0
 
     init {
         viewModelScope.launch {
-            if (container.appLock.enabled.first()) _locked.value = true
+            container.appLock.enabled.collect { enabled ->
+                _state.value = when {
+                    !enabled -> LockState.DISABLED
+                    _state.value == LockState.LOADING -> LockState.LOCKED
+                    _state.value == LockState.DISABLED -> LockState.UNLOCKED
+                    else -> _state.value
+                }
+            }
+        }
+        viewModelScope.launch {
+            container.settings.lockTimeoutSeconds.collect { timeoutSeconds = it }
         }
     }
 
@@ -117,7 +128,7 @@ class LockViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             if (container.appLock.verify(pin)) {
                 _error.value = null
-                _locked.value = false
+                if (_state.value == LockState.LOCKED) _state.value = LockState.UNLOCKED
             } else {
                 _error.value = "PIN salah atau sedang ditunda. Coba lagi."
             }
@@ -126,7 +137,7 @@ class LockViewModel(private val container: AppContainer) : ViewModel() {
 
     fun unlockedByBiometric() {
         _error.value = null
-        _locked.value = false
+        if (_state.value == LockState.LOCKED) _state.value = LockState.UNLOCKED
     }
 
     fun reportBiometricError(message: String) {
@@ -134,19 +145,17 @@ class LockViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun onBackground() {
-        if (!lockEnabled.value) return
-        leftAt = System.currentTimeMillis()
-        viewModelScope.launch {
-            // Timeout 0 berarti langsung terkunci; selain itu dicek saat kembali.
-            if (container.settings.lockTimeoutSeconds.first() == 0) _locked.value = true
-        }
+        if (_state.value != LockState.UNLOCKED) return
+        leftAt = SystemClock.elapsedRealtime()
+        if (timeoutSeconds == 0) _state.value = LockState.LOCKED
     }
 
     fun onForeground() {
-        if (!lockEnabled.value || _locked.value || leftAt == 0L) return
-        val elapsed = (System.currentTimeMillis() - leftAt) / 1000
-        viewModelScope.launch {
-            if (elapsed >= container.settings.lockTimeoutSeconds.first()) _locked.value = true
+        if (leftAt == 0L) return
+        val elapsed = SystemClock.elapsedRealtime() - leftAt
+        leftAt = 0
+        if (_state.value == LockState.UNLOCKED && elapsed >= timeoutSeconds * 1000L) {
+            _state.value = LockState.LOCKED
         }
     }
 
